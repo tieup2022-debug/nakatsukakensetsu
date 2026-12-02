@@ -79,16 +79,18 @@ jobs:
           printf '%s\n' "$HIWARE_PASSWORD" | ssh -p "$XSERVER_PORT" "$REMOTE" "umask 077; cat > '$REMOTE_PASSWORD_FILE'; chmod 600 '$REMOTE_PASSWORD_FILE'"
 
           USER_B64=$(printf '%s' "$HIWARE_USER" | base64 | tr -d '\n')
+          DATE_ARG="${TARGET_DATE:-auto}"
+          DRY_ARG="${DRY_RUN:-false}"
           ssh -p "$XSERVER_PORT" "$REMOTE" bash -s -- \
             "$REMOTE_PASSWORD_FILE" \
             "$USER_B64" \
-            "$TARGET_DATE" \
-            "$DRY_RUN" <<'REMOTE_SCRIPT'
+            "$DATE_ARG" \
+            "$DRY_ARG" <<'REMOTE_SCRIPT'
           set -euo pipefail
           PASSWORD_FILE="$1"
           USER_B64="$2"
-          TARGET_DATE="$3"
-          DRY_RUN="$4"
+          TARGET_DATE="${3:-auto}"
+          DRY_RUN="${4:-false}"
           HIWARE_USER=$(printf '%s' "$USER_B64" | base64 -d)
 
           cd '${{ secrets.XSERVER_DEPLOY_PATH }}'
@@ -97,7 +99,7 @@ jobs:
             "--user=$HIWARE_USER"
             "--password-file=$PASSWORD_FILE"
           )
-          if [ -n "$TARGET_DATE" ]; then
+          if [ "$TARGET_DATE" != 'auto' ] && [ -n "$TARGET_DATE" ]; then
             SYNC_ARGS+=("--date=$TARGET_DATE")
           fi
           if [ "$DRY_RUN" = 'true' ]; then
