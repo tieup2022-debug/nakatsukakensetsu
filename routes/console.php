@@ -15,6 +15,18 @@ Schedule::command('board:analyze-images --limit='.(int) config('services.board_i
     ->when(fn () => (bool) config('services.board_image_analysis.enabled', true)
         && trim((string) config('services.openai.api_key')) !== '');
 
+// 旧イントラの最新掲示板日報・事務所予定表を自動同期し、今日の現場ダッシュボードを事前更新する
+$intranetSyncEnabled = fn (): bool => (bool) config('daily_dashboard.sync.enabled', false)
+    && trim((string) config('daily_dashboard.sync.user', '')) !== ''
+    && trim((string) config('daily_dashboard.sync.password', '')) !== '';
+
+foreach (['06:30', '18:30', '20:00'] as $syncTime) {
+    Schedule::command('intranet:sync-daily')
+        ->dailyAt($syncTime)
+        ->withoutOverlapping(15)
+        ->when($intranetSyncEnabled);
+}
+
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');

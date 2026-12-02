@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\BoardController;
+use App\Http\Controllers\DailyDashboardController;
 use App\Http\Controllers\Genba3dController;
 use App\Http\Controllers\Genba3dFeedbackController;
 use App\Http\Controllers\GratitudePointController;
@@ -38,6 +39,17 @@ Route::get('/dashboard', function () {
 
     return redirect()->route('top.assignment');
 })->name('dashboard');
+
+// 今日の現場ダッシュボード（配置×日報×事務所予定の統合ビュー）
+Route::middleware('nakatsuka.auth')->group(function (): void {
+    Route::get('/top/daily-dashboard', [DailyDashboardController::class, 'index'])->name('top.daily.dashboard');
+    Route::post('/top/daily-dashboard/memo', [DailyDashboardController::class, 'saveMemo'])
+        ->middleware('nakatsuka.manager')
+        ->name('top.daily.dashboard.memo');
+    Route::post('/top/daily-dashboard/refresh', [DailyDashboardController::class, 'refresh'])
+        ->middleware('nakatsuka.manager')
+        ->name('top.daily.dashboard.refresh');
+});
 
 Route::get('/top/attendance', [TopAttendanceController::class, 'index'])->name('top.attendance');
 Route::post('/top/attendance/update', [TopAttendanceController::class, 'update'])->name('top.attendance.update');

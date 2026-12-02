@@ -6,6 +6,11 @@
 @endif
 <ul class="nav nav-pills flex-column gap-1">
     <li class="nav-item">
+        <a href="{{ route('top.daily.dashboard') }}" class="nav-link d-flex align-items-center {{ request()->routeIs('top.daily.dashboard*') ? 'active' : 'text-white-50' }}">
+            <span class="me-2">📊</span> 今日の現場
+        </a>
+    </li>
+    <li class="nav-item">
         {{-- data-bs-dismiss を付けない: モバイルで dismiss が先に効き href 遷移が阻害されることがある --}}
         <a href="{{ route('top.attendance') }}" class="nav-link d-flex align-items-center {{ request()->routeIs('top.attendance') ? 'active' : 'text-white-50' }}">
             <span class="me-2">🕒</span> 勤怠

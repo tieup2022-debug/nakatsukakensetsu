@@ -15,6 +15,8 @@ class HiWareBoardCrawler
 
     public const FIRST_LIST_PATH = '/cgi-bin/Board/wb_Grouplist.exe?board/gyomu.ini+g+THREAD+000000000000000+ALL';
 
+    public const OFFICE_SCHEDULE_PATH = '/cgi-bin/gyoji/List.exe?gyoji/gyoji.ini_0000000001';
+
     private Client $client;
 
     public function __construct(
@@ -82,6 +84,19 @@ class HiWareBoardCrawler
         $this->assertAuthenticated($this->parser->decode($raw));
 
         return $this->parser->parseThreadDetail($raw, $url);
+    }
+
+    /**
+     * 旧イントラ「予定表 事務所」のHTMLを読み取り専用で取得する。
+     */
+    public function officeScheduleHtml(?string $path = null): string
+    {
+        $target = trim((string) ($path ?: self::OFFICE_SCHEDULE_PATH));
+        $response = $this->request('GET', $target);
+        $raw = (string) $response->getBody();
+        $this->assertAuthenticated($this->parser->decode($raw));
+
+        return $raw;
     }
 
     public function likeCount(string $legacyPostId): ?int

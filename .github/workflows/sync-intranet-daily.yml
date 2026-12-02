@@ -1,0 +1,108 @@
+name: Sync legacy Hi-WARE daily dashboard
+
+on:
+  schedule:
+    # 日本時間 06:30 / 18:30 / 20:00（UTC = JST - 9時間）
+    - cron: '30 21 * * *'
+    - cron: '30 9 * * *'
+    - cron: '0 11 * * *'
+  workflow_dispatch:
+    inputs:
+      date:
+        description: 'サマリー再生成対象日 (YYYY-MM-DD、空欄なら当日＋既定作業日)'
+        required: false
+        default: ''
+        type: string
+      dry_run:
+        description: 'DB書き込みを行わず疎通・件数確認のみ実行'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-intranet-daily
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Start SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.XSERVER_SSH_KEY }}
+
+      - name: Add Xserver host key
+        env:
+          XSERVER_HOST: ${{ secrets.XSERVER_HOST }}
+          XSERVER_PORT: ${{ secrets.XSERVER_PORT }}
+        run: |
+          set -euo pipefail
+          test -n "$XSERVER_HOST"
+          test -n "$XSERVER_PORT"
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          ssh-keyscan -p "$XSERVER_PORT" "$XSERVER_HOST" >> ~/.ssh/known_hosts
+
+      - name: Run intranet:sync-daily on Xserver
+        env:
+          XSERVER_HOST: ${{ secrets.XSERVER_HOST }}
+          XSERVER_PORT: ${{ secrets.XSERVER_PORT }}
+          XSERVER_USER: ${{ secrets.XSERVER_USER }}
+          HIWARE_USER: ${{ secrets.HIWARE_USER }}
+          HIWARE_PASSWORD: ${{ secrets.HIWARE_PASSWORD }}
+          TARGET_DATE: ${{ inputs.date || '' }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "$HIWARE_USER" ] || [ -z "$HIWARE_PASSWORD" ]; then
+            echo "::error::GitHub Secrets の HIWARE_USER / HIWARE_PASSWORD が未設定です。"
+            exit 1
+          fi
+          if [ -n "$TARGET_DATE" ] && ! [[ "$TARGET_DATE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+            echo "::error::date は YYYY-MM-DD 形式で指定してください。"
+            exit 1
+          fi
+
+          echo "::add-mask::$HIWARE_USER"
+          REMOTE="${XSERVER_USER}@${XSERVER_HOST}"
+          REMOTE_PASSWORD_FILE=$(ssh -p "$XSERVER_PORT" "$REMOTE" 'umask 077; mktemp "${TMPDIR:-/tmp}/hiware-daily-password.XXXXXX"')
+          cleanup() {
+            ssh -p "$XSERVER_PORT" "$REMOTE" "rm -f '$REMOTE_PASSWORD_FILE'" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          printf '%s\n' "$HIWARE_PASSWORD" | ssh -p "$XSERVER_PORT" "$REMOTE" "umask 077; cat > '$REMOTE_PASSWORD_FILE'; chmod 600 '$REMOTE_PASSWORD_FILE'"
+
+          USER_B64=$(printf '%s' "$HIWARE_USER" | base64 | tr -d '\n')
+          ssh -p "$XSERVER_PORT" "$REMOTE" bash -s -- \
+            "$REMOTE_PASSWORD_FILE" \
+            "$USER_B64" \
+            "$TARGET_DATE" \
+            "$DRY_RUN" <<'REMOTE_SCRIPT'
+          set -euo pipefail
+          PASSWORD_FILE="$1"
+          USER_B64="$2"
+          TARGET_DATE="$3"
+          DRY_RUN="$4"
+          HIWARE_USER=$(printf '%s' "$USER_B64" | base64 -d)
+
+          cd '${{ secrets.XSERVER_DEPLOY_PATH }}'
+          SYNC_ARGS=(
+            intranet:sync-daily
+            "--user=$HIWARE_USER"
+            "--password-file=$PASSWORD_FILE"
+          )
+          if [ -n "$TARGET_DATE" ]; then
+            SYNC_ARGS+=("--date=$TARGET_DATE")
+          fi
+          if [ "$DRY_RUN" = 'true' ]; then
+            SYNC_ARGS+=(--dry-run)
+          fi
+
+          /opt/php-8.3/bin/php artisan "${SYNC_ARGS[@]}"
+          REMOTE_SCRIPT
