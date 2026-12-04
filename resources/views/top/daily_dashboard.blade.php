@@ -289,6 +289,9 @@
                         <div class="small text-dark flex-md-grow-1 text-md-end">
                             @if ($mv['purpose'] !== '')
                                 <span>{{ $mv['purpose'] }}</span>
+                                @if (!empty($mv['source_author']))
+                                    <span class="text-muted ms-1">（投稿：{{ $mv['source_author'] }}）</span>
+                                @endif
                             @else
                                 <span class="text-muted">作業内容：日報未連携（現場カードで補完メモ入力可）</span>
                             @endif
@@ -370,7 +373,14 @@
 
                             {{-- 今日の作業内容 --}}
                             <div class="dd-work-box mb-2">
-                                <div class="small fw-semibold text-muted mb-1">本日の作業予定（日報抽出）</div>
+                                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
+                                    <span class="small fw-semibold text-muted">本日の作業予定（日報抽出）</span>
+                                    @if (!empty($site['source_author']))
+                                        <span class="badge text-bg-light border text-dark fw-semibold">
+                                            👤 投稿者：{{ $site['source_author'] }}@if (!empty($site['source_posted_at']))（{{ $site['source_posted_at'] }}）@endif
+                                        </span>
+                                    @endif
+                                </div>
                                 @if ($site['today_work'] !== '')
                                     <div>{{ $site['today_work'] }}</div>
                                 @else
@@ -382,6 +392,9 @@
                             @if (!empty($site['alert_note']))
                                 <div class="dd-alert-box mb-2">
                                     <strong>⚠ 特記・注意点：</strong>{{ $site['alert_note'] }}
+                                    @if (!empty($site['source_author']))
+                                        <span class="small text-muted ms-1">（投稿者：{{ $site['source_author'] }}）</span>
+                                    @endif
                                 </div>
                             @endif
 
@@ -401,13 +414,7 @@
                                 @endforeach
                                 @foreach ($site['equipments'] as $eq)
                                     @php
-                                        $isCraneEq = false;
-                                        foreach (config('daily_dashboard.crane_keywords', []) as $ckw) {
-                                            if ($ckw !== '' && mb_stripos($eq['name'], $ckw) !== false) {
-                                                $isCraneEq = true;
-                                                break;
-                                            }
-                                        }
+                                        $isCraneEq = !empty($eq['is_crane']);
                                     @endphp
                                     <span class="dd-chip {{ $isCraneEq ? 'dd-chip-crane' : 'dd-chip-equip' }}">
                                         {{ $isCraneEq ? '🏗️' : '🚜' }} {{ $eq['name'] }}

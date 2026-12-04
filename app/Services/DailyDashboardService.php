@@ -40,6 +40,7 @@ class DailyDashboardService
         $unmatchedReports = is_array($payload['unmatched_reports'] ?? null) ? $payload['unmatched_reports'] : [];
 
         $craneKeywords = (array) config('daily_dashboard.crane_keywords', []);
+        $priorityCraneKeywords = (array) config('daily_dashboard.priority_crane_keywords', []);
         $craneAndHeavyMovements = [];
         $enrichedSites = [];
 
@@ -77,8 +78,11 @@ class DailyDashboardService
 
             $hasCrane = false;
             $highlightMachines = [];
-            foreach ($site['equipments'] as $eq) {
+            foreach ($site['equipments'] as &$eq) {
                 $isCrane = $this->isCraneName($eq['name'], $craneKeywords);
+                $priorityRank = $this->machineSortRank($eq['name'], $isCrane, $priorityCraneKeywords);
+                $eq['is_crane'] = $isCrane;
+                $eq['priority_rank'] = $priorityRank;
                 if ($isCrane) {
                     $hasCrane = true;
                     $craneCount++;
@@ -87,9 +91,19 @@ class DailyDashboardService
                     'id' => $eq['id'],
                     'name' => $eq['name'],
                     'is_crane' => $isCrane,
+                    'priority_rank' => $priorityRank,
                     'category' => '重機',
                 ];
             }
+            unset($eq);
+
+            // 現場カード内の重機バッジも親キリン・子キリン・クレーンを先頭に並べる
+            usort($site['equipments'], static function (array $a, array $b): int {
+                return ($a['priority_rank'] ?? 999) <=> ($b['priority_rank'] ?? 999)
+                    ?: ($a['sort'] ?? 0) <=> ($b['sort'] ?? 0)
+                    ?: $a['id'] <=> $b['id'];
+            });
+
             foreach ($site['vehicles'] as $vh) {
                 if ($this->isCraneName($vh['name'], $craneKeywords)) {
                     $hasCrane = true;
@@ -98,6 +112,7 @@ class DailyDashboardService
                         'id' => $vh['id'],
                         'name' => $vh['name'],
                         'is_crane' => true,
+                        'priority_rank' => $this->machineSortRank($vh['name'], true, $priorityCraneKeywords),
                         'category' => '車両',
                     ];
                 }
@@ -105,6 +120,12 @@ class DailyDashboardService
 
             $operatorNames = array_column($site['operators'], 'name');
             $leadNames = array_column($site['technicians'], 'name');
+            $sourceAuthor = isset($summary['source_author']) && trim((string) $summary['source_author']) !== ''
+                ? trim((string) $summary['source_author'])
+                : null;
+            $sourcePostedAt = isset($summary['source_posted_at']) && trim((string) $summary['source_posted_at']) !== ''
+                ? trim((string) $summary['source_posted_at'])
+                : null;
 
             foreach ($highlightMachines as $machine) {
                 $machineKey = $wpId.':'.$machine['id'];
@@ -116,11 +137,13 @@ class DailyDashboardService
                     'machine_id' => $machine['id'],
                     'machine_name' => $machine['name'],
                     'is_crane' => $machine['is_crane'],
+                    'priority_rank' => $machine['priority_rank'],
                     'category' => $machine['category'],
                     'workplace_id' => $wpId,
                     'workplace_name' => $site['workplace_name'],
                     'operators' => $operatorNames !== [] ? $operatorNames : $leadNames,
                     'purpose' => $purpose,
+                    'source_author' => $purpose !== '' ? $sourceAuthor : null,
                     'memo' => $memoRow['memo'] ?? null,
                 ];
             }
@@ -135,18 +158,18 @@ class DailyDashboardService
                 'alert_level' => $alertLevel,
                 'source_thread_id' => isset($summary['source_thread_id']) ? (int) $summary['source_thread_id'] : null,
                 'source_thread_title' => isset($summary['source_thread_title']) ? (string) $summary['source_thread_title'] : null,
-                'source_author' => isset($summary['source_author']) ? (string) $summary['source_author'] : null,
-                'source_posted_at' => isset($summary['source_posted_at']) ? (string) $summary['source_posted_at'] : null,
+                'source_author' => $sourceAuthor,
+                'source_posted_at' => $sourcePostedAt,
                 'memo' => $memoRow['memo'] ?? '',
                 'memo_updated_by' => $memoRow['updated_by_name'] ?? null,
                 'memo_updated_at' => $memoRow['updated_at'] ?? null,
             ]);
         }
 
-        // クレーン系を先頭に、次に現場名順で並べる
+        // 親キリン・子キリン → その他クレーン → 一般重機 の順で並べる
         usort($craneAndHeavyMovements, static function (array $a, array $b): int {
-            if ($a['is_crane'] !== $b['is_crane']) {
-                return $a['is_crane'] ? -1 : 1;
+            if ($a['priority_rank'] !== $b['priority_rank']) {
+                return $a['priority_rank'] <=> $b['priority_rank'];
             }
 
             return $a['workplace_id'] <=> $b['workplace_id'] ?: $a['machine_id'] <=> $b['machine_id'];
@@ -1358,6 +1381,25 @@ class DailyDashboardService
         }
 
         return false;
+    }
+
+    /**
+     * 重機・クレーン一覧の表示優先順位を返す（値が小さいほど上位）。
+     * 0..N-1: priority_crane_keywords（親キリン・子キリン等）
+     * 100: その他のクレーン
+     * 200: 一般重機
+     *
+     * @param  list<string>  $priorityKeywords
+     */
+    private function machineSortRank(string $name, bool $isCrane, array $priorityKeywords): int
+    {
+        foreach (array_values($priorityKeywords) as $index => $kw) {
+            if ($kw !== '' && mb_stripos($name, $kw) !== false) {
+                return $index;
+            }
+        }
+
+        return $isCrane ? 100 : 200;
     }
 
     private function firstSentence(string $text, int $maxLength): string

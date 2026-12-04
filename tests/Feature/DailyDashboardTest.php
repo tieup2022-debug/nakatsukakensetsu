@@ -448,4 +448,54 @@ HTML;
             'work_date' => '2026-11-30',
         ]);
     }
+
+    public function test_oya_and_ko_kirin_are_tagged_as_crane_at_top_and_author_is_shown_with_quotes(): void
+    {
+        $workDate = '2026-12-03';
+        $now = now();
+
+        DB::table('m_vehicle')->insert([
+            ['id' => 201, 'vehicle_name' => '173 親キリン', 'vehicle_type' => 2, 'sort_number' => 20, 'deleted_at' => null, 'created_at' => $now, 'updated_at' => $now],
+            ['id' => 202, 'vehicle_name' => '137 子キリン', 'vehicle_type' => 2, 'sort_number' => 21, 'deleted_at' => null, 'created_at' => $now, 'updated_at' => $now],
+        ]);
+
+        // 吉岡にラフタークレーン・バックホウ、大沢に親キリン・子キリン（workplace_id が後ろでも最上位に来るべき）
+        DB::table('t_assignment')->insert([
+            ['workplace_id' => 10, 'work_date' => $workDate, 'master_id' => 1, 'master_type' => '1', 'created_at' => $now, 'updated_at' => $now],
+            ['workplace_id' => 10, 'work_date' => $workDate, 'master_id' => 101, 'master_type' => '3', 'created_at' => $now, 'updated_at' => $now],
+            ['workplace_id' => 10, 'work_date' => $workDate, 'master_id' => 103, 'master_type' => '3', 'created_at' => $now, 'updated_at' => $now],
+            ['workplace_id' => 20, 'work_date' => $workDate, 'master_id' => 5, 'master_type' => '1', 'created_at' => $now, 'updated_at' => $now],
+            ['workplace_id' => 20, 'work_date' => $workDate, 'master_id' => 202, 'master_type' => '3', 'created_at' => $now, 'updated_at' => $now],
+            ['workplace_id' => 20, 'work_date' => $workDate, 'master_id' => 201, 'master_type' => '3', 'created_at' => $now, 'updated_at' => $now],
+        ]);
+
+        DB::table('t_board_threads')->insert([
+            'title' => '工事日報：大沢',
+            'body' => "[1]今日の作業：\n落石防護柵の吊り込み作業\n[3]特記事項：\n強風注意",
+            'author_name' => '龍川 慎',
+            'created_at' => $workDate.' 17:00:00',
+            'updated_at' => $workDate.' 17:00:00',
+            'last_activity_at' => $workDate.' 17:00:00',
+        ]);
+
+        $response = $this->withSession(['login_user_id' => 1])
+            ->get(route('top.daily.dashboard', ['work_date' => $workDate]));
+
+        $response->assertOk()
+            ->assertSee('投稿者：龍川 慎')
+            ->assertSee('（投稿：龍川 慎）');
+
+        $dashboard = $response->viewData('dashboard');
+        $movements = $dashboard['crane_movements'];
+
+        $this->assertSame(
+            ['173 親キリン', '137 子キリン', '25tラフタークレーン', 'バックホウ0.45'],
+            array_column($movements, 'machine_name')
+        );
+        $this->assertTrue($movements[0]['is_crane']);
+        $this->assertTrue($movements[1]['is_crane']);
+        $this->assertTrue($movements[2]['is_crane']);
+        $this->assertFalse($movements[3]['is_crane']);
+        $this->assertSame(3, $dashboard['kpis']['cranes']);
+    }
 }
