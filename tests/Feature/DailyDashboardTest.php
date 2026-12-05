@@ -498,4 +498,93 @@ HTML;
         $this->assertFalse($movements[3]['is_crane']);
         $this->assertSame(3, $dashboard['kpis']['cranes']);
     }
+
+    public function test_saturday_shows_report_driven_sites_without_hyphen_prefixes_separates_parked_machines_and_renders_kpi_modals(): void
+    {
+        $saturday = '2026-12-05'; // 土曜日
+        $friday = '2026-12-04';   // 金曜日
+        $now = now();
+
+        // 本番と同じハイフン無し現場名マスタを再構成
+        DB::table('m_workplace')->delete();
+        DB::table('m_workplace')->insert([
+            ['id' => 10, 'workplace_name' => 'R08吉岡', 'active_flg' => true, 'deleted_at' => null, 'created_at' => $now, 'updated_at' => $now],
+            ['id' => 20, 'workplace_name' => 'R08大沢', 'active_flg' => true, 'deleted_at' => null, 'created_at' => $now, 'updated_at' => $now],
+            ['id' => 30, 'workplace_name' => 'R08滝ノ下', 'active_flg' => true, 'deleted_at' => null, 'created_at' => $now, 'updated_at' => $now],
+            ['id' => 40, 'workplace_name' => 'R08岩部線', 'active_flg' => true, 'deleted_at' => null, 'created_at' => $now, 'updated_at' => $now],
+        ]);
+
+        // 12/5(土) の配置:
+        // - R08滝ノ下: 社員1名＋重機1台
+        // - R08吉岡: 社員0名＋重機1台（協力会社のみ稼働）
+        // - R08大沢: 配置0件（社員0・機械0だが金曜の日報で明日作業あり）
+        // - R08岩部線: 社員0名＋重機1台（金曜の日報は「[2]月曜日の作業」なので土曜は留置のみ）
+        DB::table('t_assignment')->insert([
+            ['workplace_id' => 30, 'work_date' => $saturday, 'master_id' => 1, 'master_type' => '1', 'created_at' => $now, 'updated_at' => $now],
+            ['workplace_id' => 30, 'work_date' => $saturday, 'master_id' => 101, 'master_type' => '3', 'created_at' => $now, 'updated_at' => $now],
+            ['workplace_id' => 10, 'work_date' => $saturday, 'master_id' => 103, 'master_type' => '3', 'created_at' => $now, 'updated_at' => $now],
+            ['workplace_id' => 40, 'work_date' => $saturday, 'master_id' => 102, 'master_type' => '2', 'created_at' => $now, 'updated_at' => $now],
+        ]);
+
+        DB::table('t_board_threads')->insert([
+            [
+                'title' => '工事日報：吉岡漁港',
+                'body' => "[1]今日の作業：上部コンクリート取壊し\n[2]明日の作業：上部コンクリート取壊し、コン殻場内運搬\n[3]特記事項：明日泰豊さんのみ作業します。",
+                'author_name' => '成沢 仁',
+                'created_at' => $friday.' 17:31:45',
+                'updated_at' => $friday.' 17:31:45',
+                'last_activity_at' => $friday.' 17:31:45',
+            ],
+            [
+                'title' => '工事日報：№1820',
+                'body' => "[1]今日の作業：\n朝日漁港：型枠加工、セパアンカー削孔\n[2]明日の作業：\n朝日漁港：本日続き\n大沢漁港：既設ブロック移設\n[3]特記事項：\n波がそれほど高くなく作業しやすい日でした",
+                'author_name' => '龍川 慎',
+                'created_at' => $friday.' 18:10:00',
+                'updated_at' => $friday.' 18:10:00',
+                'last_activity_at' => $friday.' 18:10:00',
+            ],
+            [
+                'title' => '工事日報：滝の下',
+                'body' => "[1]今日の作業：掘削\n[2]明日の作業：法枠組立作業\n[3]特記事項：特になし",
+                'author_name' => '村田 亮介',
+                'created_at' => $friday.' 17:50:00',
+                'updated_at' => $friday.' 17:50:00',
+                'last_activity_at' => $friday.' 17:50:00',
+            ],
+            [
+                'title' => '工事日報：岩部線',
+                'body' => "[1]今日の作業：アンカー削孔\n[2]月曜日の作業：落石防護網設置\n[3]特記事項：土曜休工",
+                'author_name' => '佐藤 太郎',
+                'created_at' => $friday.' 17:40:00',
+                'updated_at' => $friday.' 17:40:00',
+                'last_activity_at' => $friday.' 17:40:00',
+            ],
+        ]);
+
+        $response = $this->withSession(['login_user_id' => 1])
+            ->get(route('top.daily.dashboard', ['work_date' => $saturday]));
+
+        $response->assertOk()
+            ->assertSee('R08吉岡')
+            ->assertSee('上部コンクリート取壊し、コン殻場内運搬')
+            ->assertSee('投稿者：成沢 仁')
+            ->assertSee('R08大沢')
+            ->assertSee('朝日漁港：本日続き')
+            ->assertSee('大沢漁港：既設ブロック移設')
+            ->assertSee('前日内容：')
+            ->assertSee('R08滝ノ下')
+            ->assertSee('法枠組立作業')
+            ->assertSee('日報より稼働（社員配置なし）')
+            ->assertSee('ddKpiModalSites', false)
+            ->assertSee('ddKpiModalStaff', false)
+            ->assertSee('ddKpiModalMachines', false)
+            ->assertSee('ddKpiModalSchedules', false);
+
+        $dashboard = $response->viewData('dashboard');
+        $this->assertSame(3, $dashboard['kpis']['active_sites']);
+        $this->assertSame(2, $dashboard['kpis']['report_only_sites']);
+        $this->assertSame(1, $dashboard['kpis']['parked_sites']);
+        $this->assertSame(['R08吉岡', 'R08大沢', 'R08滝ノ下'], array_column($dashboard['sites'], 'workplace_name'));
+        $this->assertSame(['R08岩部線'], array_column($dashboard['parked_sites'], 'workplace_name'));
+    }
 }

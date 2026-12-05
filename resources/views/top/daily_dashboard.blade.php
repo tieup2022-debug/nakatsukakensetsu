@@ -14,12 +14,36 @@
         border-radius: 0.75rem;
         padding: 0.9rem 1rem;
         height: 100%;
+        width: 100%;
+        text-align: left;
+        display: block;
+        cursor: pointer;
+        transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.1s ease;
+    }
+    .dd-kpi-card:hover,
+    .dd-kpi-card:focus-visible {
+        border-color: #3b82f6;
+        box-shadow: 0 6px 16px rgba(29, 78, 216, 0.1) !important;
+        transform: translateY(-1px);
+        outline: none;
+    }
+    .dd-kpi-card:active {
+        transform: translateY(0);
     }
     .dd-kpi-label {
         font-size: 0.78rem;
         font-weight: 600;
         color: #64748b;
         letter-spacing: 0.02em;
+    }
+    .dd-kpi-more {
+        font-size: 0.7rem;
+        font-weight: 600;
+        color: #2563eb;
+        background: #eff6ff;
+        padding: 0.1rem 0.45rem;
+        border-radius: 999px;
+        white-space: nowrap;
     }
     .dd-kpi-value {
         font-size: 1.65rem;
@@ -127,6 +151,13 @@
         color: #ffffff;
         border-color: #1d4ed8;
     }
+    details.dd-parked-details > summary {
+        list-style: none;
+        cursor: pointer;
+    }
+    details.dd-parked-details > summary::-webkit-details-marker {
+        display: none;
+    }
 </style>
 @endpush
 
@@ -134,6 +165,9 @@
 @php
     $kpis = $dashboard['kpis'];
     $workDate = $dashboard['work_date'];
+    $parkedSites = $dashboard['parked_sites'] ?? [];
+    $parkedMovements = $dashboard['parked_movements'] ?? [];
+    $parkedMachineTotal = ($kpis['parked_equipments'] ?? 0) + ($kpis['parked_vehicles'] ?? 0);
 @endphp
 
 <div class="d-flex flex-column gap-3">
@@ -194,38 +228,65 @@
         </div>
     </div>
 
-    {{-- KPI サマリー 4カード --}}
+    {{-- KPI サマリー 4カード（タップで内訳モーダルを開く） --}}
     <div class="row g-3">
         <div class="col-6 col-xl-3">
-            <div class="dd-kpi-card shadow-sm">
-                <div class="dd-kpi-label">稼働現場数</div>
+            <button type="button"
+                    class="dd-kpi-card shadow-sm"
+                    data-bs-toggle="modal"
+                    data-bs-target="#ddKpiModalSites"
+                    aria-label="稼働現場数の内訳を表示">
+                <div class="d-flex justify-content-between align-items-center gap-1">
+                    <span class="dd-kpi-label">稼働現場数</span>
+                    <span class="dd-kpi-more">内訳 ›</span>
+                </div>
                 <div class="dd-kpi-value mt-1">{{ $kpis['active_sites'] }} <span class="fs-6 fw-normal text-muted">現場</span></div>
                 <div class="dd-kpi-sub">
                     @if ($kpis['alert_sites'] > 0)
-                        <span class="text-warning-emphasis fw-semibold">⚠ 注意・特記あり {{ $kpis['alert_sites'] }}件</span>
+                        <span class="text-warning-emphasis fw-semibold">⚠ 注意・特記 {{ $kpis['alert_sites'] }}件</span>
                     @else
                         大きな特記・注意なし
                     @endif
+                    @if (($kpis['parked_sites'] ?? 0) > 0)
+                        <span class="d-block text-muted">（ほか機械留置のみ {{ $kpis['parked_sites'] }}現場）</span>
+                    @endif
                 </div>
-            </div>
+            </button>
         </div>
 
         <div class="col-6 col-xl-3">
-            <div class="dd-kpi-card shadow-sm">
-                <div class="dd-kpi-label">出動人員</div>
+            <button type="button"
+                    class="dd-kpi-card shadow-sm"
+                    data-bs-toggle="modal"
+                    data-bs-target="#ddKpiModalStaff"
+                    aria-label="出動人員の内訳を表示">
+                <div class="d-flex justify-content-between align-items-center gap-1">
+                    <span class="dd-kpi-label">出動人員</span>
+                    <span class="dd-kpi-more">内訳 ›</span>
+                </div>
                 <div class="dd-kpi-value mt-1">{{ $kpis['total_staff'] }} <span class="fs-6 fw-normal text-muted">名</span></div>
                 <div class="dd-kpi-sub">
                     技術 {{ $kpis['technicians'] }} / OP {{ $kpis['operators'] }} / 作業員 {{ $kpis['workers'] }}
                     @if ($kpis['soumu'] > 0)
                         / 総務 {{ $kpis['soumu'] }}
                     @endif
+                    @if (($kpis['report_only_sites'] ?? 0) > 0)
+                        <span class="d-block text-primary-emphasis">＋日報稼働（協力会社等）{{ $kpis['report_only_sites'] }}現場</span>
+                    @endif
                 </div>
-            </div>
+            </button>
         </div>
 
         <div class="col-6 col-xl-3">
-            <div class="dd-kpi-card shadow-sm">
-                <div class="dd-kpi-label">重機・車両稼働</div>
+            <button type="button"
+                    class="dd-kpi-card shadow-sm"
+                    data-bs-toggle="modal"
+                    data-bs-target="#ddKpiModalMachines"
+                    aria-label="重機・車両稼働の内訳を表示">
+                <div class="d-flex justify-content-between align-items-center gap-1">
+                    <span class="dd-kpi-label">重機・車両稼働</span>
+                    <span class="dd-kpi-more">内訳 ›</span>
+                </div>
                 <div class="dd-kpi-value mt-1">
                     {{ $kpis['equipments'] }} <span class="fs-6 fw-normal text-muted">重機</span>
                     <span class="fs-5 text-muted fw-normal">/ {{ $kpis['vehicles'] }} 車両</span>
@@ -234,20 +295,30 @@
                     @if ($kpis['cranes'] > 0)
                         <span class="text-warning-emphasis fw-semibold">🏗️ クレーン系 {{ $kpis['cranes'] }}台稼働</span>
                     @else
-                        クレーン系配置なし
+                        クレーン系稼働なし
+                    @endif
+                    @if ($parkedMachineTotal > 0)
+                        <span class="d-block text-muted">（ほか休工留置 {{ $parkedMachineTotal }}台）</span>
                     @endif
                 </div>
-            </div>
+            </button>
         </div>
 
         <div class="col-6 col-xl-3">
-            <div class="dd-kpi-card shadow-sm">
-                <div class="dd-kpi-label">事務所予定・休み</div>
+            <button type="button"
+                    class="dd-kpi-card shadow-sm"
+                    data-bs-toggle="modal"
+                    data-bs-target="#ddKpiModalSchedules"
+                    aria-label="事務所予定・休みの内訳を表示">
+                <div class="d-flex justify-content-between align-items-center gap-1">
+                    <span class="dd-kpi-label">事務所予定・休み</span>
+                    <span class="dd-kpi-more">内訳 ›</span>
+                </div>
                 <div class="dd-kpi-value mt-1">{{ $kpis['office_schedules'] }} <span class="fs-6 fw-normal text-muted">件</span></div>
                 <div class="dd-kpi-sub">
                     休み・有給 {{ $kpis['absences'] }}名 / 使用不可機械 {{ $kpis['unavailable_machines'] }}台
                 </div>
-            </div>
+            </button>
         </div>
     </div>
 
@@ -265,7 +336,7 @@
 
         @if ($dashboard['crane_movements'] === [])
             <div class="bg-white bg-opacity-75 rounded p-3 small text-muted">
-                対象日（{{ $dashboard['work_date_label'] }}）に配置されている重機・クレーンはありません。
+                対象日（{{ $dashboard['work_date_label'] }}）に稼働現場へ配置されている重機・クレーンはありません。
             </div>
         @else
             <div class="d-flex flex-column gap-2">
@@ -303,6 +374,26 @@
                 @endforeach
             </div>
         @endif
+
+        @if ($parkedMovements !== [])
+            <details class="dd-parked-details mt-2">
+                <summary class="small text-muted fw-semibold py-1">
+                    ▸ 休工・配置未入力現場の留置機械を表示（{{ count($parkedMovements) }}台）
+                </summary>
+                <div class="d-flex flex-column gap-1 mt-2">
+                    @foreach ($parkedMovements as $pmv)
+                        <div class="bg-white bg-opacity-75 rounded px-3 py-2 small d-flex flex-wrap justify-content-between align-items-center gap-2 border">
+                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                <span class="badge text-bg-light border text-secondary">現場留置</span>
+                                <strong class="text-secondary">{{ $pmv['machine_name'] }}</strong>
+                                <span class="text-muted">→ {{ $pmv['workplace_name'] }}</span>
+                            </div>
+                            <span class="text-muted">人員配置・本日の作業日報なし</span>
+                        </div>
+                    @endforeach
+                </div>
+            </details>
+        @endif
     </section>
 
     {{-- メイン 2カラム --}}
@@ -326,8 +417,8 @@
 
             @if ($dashboard['sites'] === [])
                 <div class="dd-site-card p-4 text-center text-muted shadow-sm">
-                    <div class="fw-semibold mb-1">対象日（{{ $dashboard['work_date_label'] }}）の配置データがありません。</div>
-                    <div class="small mb-3">配置一覧から現場配置を登録すると、ここに各現場の人員・重機・日報サマリーが表示されます。</div>
+                    <div class="fw-semibold mb-1">対象日（{{ $dashboard['work_date_label'] }}）の稼働現場データがありません。</div>
+                    <div class="small mb-3">配置一覧への登録、または社内掲示板への作業日報（「[2]明日の作業」等）があると自動で表示されます。</div>
                     <a href="{{ route('top.assignment', ['work_date' => $workDate]) }}" class="btn btn-outline-primary btn-sm">
                         📋 配置一覧を開く
                     </a>
@@ -352,6 +443,9 @@
                                     <h3 class="h6 fw-bold mb-0 text-dark">{{ $site['workplace_name'] }}</h3>
                                     @if ($site['is_company'])
                                         <span class="badge text-bg-light border text-secondary">社内・土場</span>
+                                    @endif
+                                    @if (!empty($site['is_report_only']))
+                                        <span class="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle">日報より稼働（社員配置なし）</span>
                                     @endif
                                     @if ($site['has_crane'])
                                         <span class="badge text-bg-warning text-dark">クレーン稼働</span>
@@ -492,11 +586,53 @@
                 </div>
             @endif
 
+            {{-- 機械留置のみ（人員配置・当日の作業日報なし）の現場 --}}
+            @if ($parkedSites !== [])
+                <details class="dd-side-card dd-parked-details shadow-sm">
+                    <summary class="dd-side-card-header d-flex justify-content-between align-items-center">
+                        <span>⏸️ 重機・車両の現場留置のみ（人員配置・作業日報なし：{{ count($parkedSites) }}現場）</span>
+                        <span class="small fw-normal text-primary">展開 ▾</span>
+                    </summary>
+                    <div class="p-3 d-flex flex-column gap-3">
+                        <div class="small text-muted">
+                            機械予定表で重機・車両が配置されていますが、対象日の社員配置および作業日報が無い現場です（補完メモを入力すると稼働現場へ移動します）。
+                        </div>
+                        @foreach ($parkedSites as $ps)
+                            <div class="border rounded p-2 bg-light">
+                                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
+                                    <strong class="small text-dark">{{ $ps['workplace_name'] }}</strong>
+                                    <span class="small text-muted">機械 {{ $ps['machine_total'] }}台留置</span>
+                                </div>
+                                <div class="d-flex flex-wrap gap-1 mb-2">
+                                    @foreach ($ps['equipments'] as $eq)
+                                        <span class="dd-chip {{ !empty($eq['is_crane']) ? 'dd-chip-crane' : 'dd-chip-equip' }}">
+                                            {{ !empty($eq['is_crane']) ? '🏗️' : '🚜' }} {{ $eq['name'] }}
+                                        </span>
+                                    @endforeach
+                                    @foreach ($ps['vehicles'] as $vh)
+                                        <span class="dd-chip dd-chip-vehicle">🚚 {{ $vh['name'] }}</span>
+                                    @endforeach
+                                </div>
+                                @if ($canManageDashboard)
+                                    <form method="POST" action="{{ route('top.daily.dashboard.memo') }}" class="d-flex gap-2">
+                                        @csrf
+                                        <input type="hidden" name="work_date" value="{{ $workDate }}">
+                                        <input type="hidden" name="workplace_id" value="{{ $ps['workplace_id'] }}">
+                                        <input type="text" name="memo" class="form-control form-control-sm" placeholder="稼働している場合は補完メモを入力して保存">
+                                        <button type="submit" class="btn btn-sm btn-outline-primary flex-shrink-0">保存</button>
+                                    </form>
+                                @endif
+                            </div>
+                        @endforeach
+                    </div>
+                </details>
+            @endif
+
             {{-- 配置未紐付けの直近日報（拾い漏れ防止） --}}
             @if ($dashboard['unmatched_reports'] !== [])
                 <div class="dd-side-card shadow-sm">
                     <div class="dd-side-card-header d-flex justify-content-between align-items-center">
-                        <span>📋 その他の直近日報（配置未紐付け {{ count($dashboard['unmatched_reports']) }}件）</span>
+                        <span>📋 その他の直近日報（現場マスタ未一致 {{ count($dashboard['unmatched_reports']) }}件）</span>
                         <a href="{{ route('board.index') }}" class="small fw-normal text-decoration-none">掲示板一覧へ</a>
                     </div>
                     <div class="list-group list-group-flush">
@@ -505,7 +641,7 @@
                                class="list-group-item list-group-item-action py-2 px-3">
                                 <div class="d-flex justify-content-between align-items-center gap-2">
                                     <strong class="small text-dark">{{ $rep['title'] }}</strong>
-                                    <span class="small text-muted flex-shrink-0">{{ $rep['author'] }} / {{ $rep['posted_at'] }}</span>
+                                    <span class="small text-muted flex-shrink-0">👤 {{ $rep['author'] }} / {{ $rep['posted_at'] }}</span>
                                 </div>
                                 <div class="small text-muted mt-1">{{ $rep['summary'] }}</div>
                             </a>
@@ -618,11 +754,327 @@
         </div>
     </div>
 </div>
+
+{{-- 内訳モーダル①: 稼働現場数 --}}
+<div class="modal fade" id="ddKpiModalSites" tabindex="-1" aria-labelledby="ddKpiModalSitesLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold" id="ddKpiModalSitesLabel">
+                    稼働現場の内訳（{{ $kpis['active_sites'] }}現場） - {{ $dashboard['work_date_label'] }}
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="閉じる"></button>
+            </div>
+            <div class="modal-body">
+                @if ($dashboard['sites'] === [])
+                    <div class="text-muted small">対象日の稼働現場はありません。</div>
+                @else
+                    <div class="list-group mb-3">
+                        @foreach ($dashboard['sites'] as $site)
+                            <a href="#site-card-{{ $site['workplace_id'] }}"
+                               class="list-group-item list-group-item-action js-dd-jump-link">
+                                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                                    <div class="d-flex flex-wrap align-items-center gap-2">
+                                        <strong class="text-dark">{{ $site['workplace_name'] }}</strong>
+                                        @if (!empty($site['is_report_only']))
+                                            <span class="badge bg-primary-subtle text-primary-emphasis">日報より稼働（社員配置なし）</span>
+                                        @else
+                                            <span class="badge text-bg-light border text-secondary">社員 {{ $site['staff_total'] }}名</span>
+                                        @endif
+                                        @if ($site['machine_total'] > 0)
+                                            <span class="badge text-bg-light border text-secondary">機械 {{ $site['machine_total'] }}台</span>
+                                        @endif
+                                    </div>
+                                    @if (!empty($site['source_author']))
+                                        <span class="small text-muted">👤 投稿者：{{ $site['source_author'] }}</span>
+                                    @endif
+                                </div>
+                                @if ($site['today_work'] !== '')
+                                    <div class="small text-secondary mt-1">{{ $site['today_work'] }}</div>
+                                @endif
+                            </a>
+                        @endforeach
+                    </div>
+                @endif
+
+                @if ($parkedSites !== [])
+                    <h6 class="fw-bold small text-secondary mt-3 mb-2">
+                        ⏸️ 重機・車両の現場留置のみ（{{ count($parkedSites) }}現場 ※稼働現場数には含めていません）
+                    </h6>
+                    <div class="list-group">
+                        @foreach ($parkedSites as $ps)
+                            <div class="list-group-item bg-light small">
+                                <div class="d-flex justify-content-between align-items-center">
+                                    <strong>{{ $ps['workplace_name'] }}</strong>
+                                    <span class="text-muted">留置機械 {{ $ps['machine_total'] }}台 / 社員配置・日報なし</span>
+                                </div>
+                            </div>
+                        @endforeach
+                    </div>
+                @endif
+            </div>
+        </div>
+    </div>
+</div>
+
+{{-- 内訳モーダル②: 出動人員 --}}
+<div class="modal fade" id="ddKpiModalStaff" tabindex="-1" aria-labelledby="ddKpiModalStaffLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold" id="ddKpiModalStaffLabel">
+                    出動人員の内訳（計 {{ $kpis['total_staff'] }}名） - {{ $dashboard['work_date_label'] }}
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="閉じる"></button>
+            </div>
+            <div class="modal-body">
+                <div class="d-flex flex-wrap gap-2 mb-3">
+                    <span class="dd-chip dd-chip-tech">技術者: {{ $kpis['technicians'] }}名</span>
+                    <span class="dd-chip dd-chip-op">OP: {{ $kpis['operators'] }}名</span>
+                    <span class="dd-chip dd-chip-worker">作業員: {{ $kpis['workers'] }}名</span>
+                    @if ($kpis['soumu'] > 0)
+                        <span class="dd-chip dd-chip-soumu">総務部: {{ $kpis['soumu'] }}名</span>
+                    @endif
+                </div>
+
+                @if ($kpis['total_staff'] === 0 && $dashboard['sites'] === [])
+                    <div class="text-muted small">対象日に配置されている社員はいません。</div>
+                @else
+                    <div class="list-group">
+                        @foreach ($dashboard['sites'] as $site)
+                            <div class="list-group-item">
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <strong class="text-dark">{{ $site['workplace_name'] }}</strong>
+                                    <span class="small text-muted">{{ $site['staff_total'] }}名</span>
+                                </div>
+                                @if ($site['staff_total'] === 0)
+                                    <div class="small text-primary-emphasis">
+                                        社員配置なし（日報より稼働確認：協力会社作業または配置未入力）
+                                    </div>
+                                @else
+                                    <div class="d-flex flex-wrap gap-1">
+                                        @foreach ($site['technicians'] as $st)
+                                            <span class="dd-chip dd-chip-tech">技術: {{ $st['name'] }}</span>
+                                        @endforeach
+                                        @foreach ($site['operators'] as $st)
+                                            <span class="dd-chip dd-chip-op">OP: {{ $st['name'] }}</span>
+                                        @endforeach
+                                        @foreach ($site['workers'] as $st)
+                                            <span class="dd-chip dd-chip-worker">{{ $st['name'] }}</span>
+                                        @endforeach
+                                        @foreach ($site['soumu'] as $st)
+                                            <span class="dd-chip dd-chip-soumu">総務: {{ $st['name'] }}</span>
+                                        @endforeach
+                                    </div>
+                                @endif
+                            </div>
+                        @endforeach
+                    </div>
+                @endif
+            </div>
+        </div>
+    </div>
+</div>
+
+{{-- 内訳モーダル③: 重機・車両稼働 --}}
+<div class="modal fade" id="ddKpiModalMachines" tabindex="-1" aria-labelledby="ddKpiModalMachinesLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold" id="ddKpiModalMachinesLabel">
+                    重機・車両の内訳（稼働 {{ $kpis['equipments'] }}重機 / {{ $kpis['vehicles'] }}車両） - {{ $dashboard['work_date_label'] }}
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="閉じる"></button>
+            </div>
+            <div class="modal-body">
+                <h6 class="fw-bold small text-dark mb-2">🏗️ 稼働現場のクレーン・重機（{{ count($dashboard['crane_movements']) }}台）</h6>
+                @if ($dashboard['crane_movements'] === [])
+                    <div class="text-muted small mb-3">稼働現場に配置されているクレーン・重機はありません。</div>
+                @else
+                    <div class="list-group mb-3">
+                        @foreach ($dashboard['crane_movements'] as $mv)
+                            <div class="list-group-item small">
+                                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                                    <div>
+                                        @if ($mv['is_crane'])
+                                            <span class="badge text-bg-warning text-dark me-1">クレーン</span>
+                                        @else
+                                            <span class="badge text-bg-secondary me-1">重機</span>
+                                        @endif
+                                        <strong>{{ $mv['machine_name'] }}</strong>
+                                        <span class="text-muted mx-1">→</span>
+                                        <strong class="text-primary">{{ $mv['workplace_name'] }}</strong>
+                                        @if ($mv['operators'] !== [])
+                                            <span class="text-muted ms-1">（担当: {{ implode('・', $mv['operators']) }}）</span>
+                                        @endif
+                                    </div>
+                                    @if (!empty($mv['source_author']))
+                                        <span class="text-muted">投稿：{{ $mv['source_author'] }}</span>
+                                    @endif
+                                </div>
+                                @if ($mv['purpose'] !== '')
+                                    <div class="text-secondary mt-1">{{ $mv['purpose'] }}</div>
+                                @endif
+                            </div>
+                        @endforeach
+                    </div>
+                @endif
+
+                <h6 class="fw-bold small text-dark mb-2">🚚 稼働現場の車両（{{ $kpis['vehicles'] }}台）</h6>
+                @php
+                    $activeVehicles = [];
+                    foreach ($dashboard['sites'] as $site) {
+                        foreach ($site['vehicles'] as $vh) {
+                            $activeVehicles[] = ['name' => $vh['name'], 'workplace' => $site['workplace_name']];
+                        }
+                    }
+                @endphp
+                @if ($activeVehicles === [])
+                    <div class="text-muted small mb-3">稼働現場に配置されている車両はありません。</div>
+                @else
+                    <div class="list-group mb-3">
+                        @foreach ($activeVehicles as $av)
+                            <div class="list-group-item small d-flex justify-content-between align-items-center">
+                                <strong>🚚 {{ $av['name'] }}</strong>
+                                <span class="text-primary fw-semibold">{{ $av['workplace'] }}</span>
+                            </div>
+                        @endforeach
+                    </div>
+                @endif
+
+                @if ($parkedSites !== [])
+                    <h6 class="fw-bold small text-secondary mt-3 mb-2">
+                        ⏸️ 休工・未稼働現場の留置機械（重機 {{ $kpis['parked_equipments'] ?? 0 }}台 / 車両 {{ $kpis['parked_vehicles'] ?? 0 }}台）
+                    </h6>
+                    <div class="list-group">
+                        @foreach ($parkedSites as $ps)
+                            @foreach ($ps['equipments'] as $eq)
+                                <div class="list-group-item bg-light small d-flex justify-content-between align-items-center">
+                                    <span>{{ !empty($eq['is_crane']) ? '🏗️' : '🚜' }} {{ $eq['name'] }}</span>
+                                    <span class="text-muted">{{ $ps['workplace_name'] }}（留置）</span>
+                                </div>
+                            @endforeach
+                            @foreach ($ps['vehicles'] as $vh)
+                                <div class="list-group-item bg-light small d-flex justify-content-between align-items-center">
+                                    <span>🚚 {{ $vh['name'] }}</span>
+                                    <span class="text-muted">{{ $ps['workplace_name'] }}（留置）</span>
+                                </div>
+                            @endforeach
+                        @endforeach
+                    </div>
+                @endif
+            </div>
+        </div>
+    </div>
+</div>
+
+{{-- 内訳モーダル④: 事務所予定・休み・使用不可機械 --}}
+<div class="modal fade" id="ddKpiModalSchedules" tabindex="-1" aria-labelledby="ddKpiModalSchedulesLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold" id="ddKpiModalSchedulesLabel">
+                    事務所予定・休み・使用不可機械の内訳 - {{ $dashboard['work_date_label'] }}
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="閉じる"></button>
+            </div>
+            <div class="modal-body">
+                <h6 class="fw-bold small text-dark mb-2">📅 本日の事務所予定（{{ count($dashboard['office_schedules']) }}件）</h6>
+                @if ($dashboard['office_schedules'] === [])
+                    <div class="text-muted small mb-3">登録されている予定はありません。</div>
+                @else
+                    <div class="list-group mb-3">
+                        @foreach ($dashboard['office_schedules'] as $sch)
+                            <div class="list-group-item small">
+                                <div class="d-flex justify-content-between align-items-start gap-2">
+                                    <div>
+                                        <span class="dd-schedule-time me-2">{{ $sch['start_time'] ?: '終日' }}</span>
+                                        <strong>{{ $sch['title'] }}</strong>
+                                    </div>
+                                    @if (!empty($sch['assignee']))
+                                        <span class="text-muted">👤 {{ $sch['assignee'] }}</span>
+                                    @endif
+                                </div>
+                                @if (!empty($sch['location']) || !empty($sch['note']))
+                                    <div class="text-muted mt-1">
+                                        @if (!empty($sch['location'])) 📍 {{ $sch['location'] }} @endif
+                                        @if (!empty($sch['note'])) / {{ $sch['note'] }} @endif
+                                    </div>
+                                @endif
+                            </div>
+                        @endforeach
+                    </div>
+                @endif
+
+                <h6 class="fw-bold small text-dark mb-2">🗓️ 休み・有給の社員（{{ count($dashboard['absences']) }}名）</h6>
+                @if ($dashboard['absences'] === [])
+                    <div class="text-muted small mb-3">対象日の欠勤・承認済み有給はありません。</div>
+                @else
+                    <div class="list-group mb-3">
+                        @foreach ($dashboard['absences'] as $ab)
+                            <div class="list-group-item small d-flex justify-content-between align-items-center">
+                                <div>
+                                    <strong>{{ $ab['staff_name'] }}</strong>
+                                    @if (!empty($ab['detail']))
+                                        <span class="text-muted ms-2">（{{ $ab['detail'] }}）</span>
+                                    @endif
+                                </div>
+                                <span class="badge {{ $ab['badge_class'] }}">{{ $ab['type_label'] }}</span>
+                            </div>
+                        @endforeach
+                    </div>
+                @endif
+
+                <h6 class="fw-bold small text-dark mb-2">🔧 使用不可の車両・重機（{{ count($dashboard['unavailable_machines']) }}台）</h6>
+                @if ($dashboard['unavailable_machines'] === [])
+                    <div class="text-muted small">車検・点検・修理等で使用不可の機械はありません。</div>
+                @else
+                    <div class="list-group">
+                        @foreach ($dashboard['unavailable_machines'] as $um)
+                            <div class="list-group-item small d-flex justify-content-between align-items-center">
+                                <div>
+                                    <strong>{{ $um['vehicle_name'] }}</strong>
+                                    <span class="text-muted ms-2">{{ $um['start_date'] }} 〜 {{ $um['end_date'] }}</span>
+                                    @if (!empty($um['note']))
+                                        <div class="text-secondary">{{ $um['note'] }}</div>
+                                    @endif
+                                </div>
+                                <span class="badge text-bg-danger">{{ $um['reason_label'] }}</span>
+                            </div>
+                        @endforeach
+                    </div>
+                @endif
+            </div>
+        </div>
+    </div>
+</div>
 @endsection
 
 @push('scripts')
 <script>
 document.addEventListener('DOMContentLoaded', function () {
+    // モーダル内の現場リンク押下時にモーダルを閉じてスクロールする
+    document.querySelectorAll('.js-dd-jump-link').forEach(function (link) {
+        link.addEventListener('click', function (event) {
+            var href = link.getAttribute('href') || '';
+            var target = href.startsWith('#') ? document.querySelector(href) : null;
+            var modalEl = link.closest('.modal');
+            if (modalEl && typeof bootstrap !== 'undefined') {
+                var instance = bootstrap.Modal.getInstance(modalEl);
+                if (instance) {
+                    event.preventDefault();
+                    modalEl.addEventListener('hidden.bs.modal', function onHidden() {
+                        modalEl.removeEventListener('hidden.bs.modal', onHidden);
+                        if (target) {
+                            target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        }
+                    });
+                    instance.hide();
+                }
+            }
+        });
+    });
+
     // 現場カードフィルター
     var filterButtons = document.querySelectorAll('[data-site-filter]');
     var siteCards = document.querySelectorAll('[data-site-card]');

@@ -250,8 +250,9 @@ class SyncIntranetDailyCommand extends Command
             $targetDates[] = $dashboardService->normalizeDate($explicitDate);
         } else {
             $today = now()->format('Y-m-d');
-            $defaultDate = function_exists('defaultWorkDate') ? defaultWorkDate() : $today;
-            $targetDates = array_values(array_unique([$today, $defaultDate]));
+            $tomorrow = now()->copy()->addDay()->format('Y-m-d');
+            $defaultDate = function_exists('defaultWorkDate') ? defaultWorkDate() : $tomorrow;
+            $targetDates = array_values(array_unique([$today, $tomorrow, $defaultDate]));
         }
 
         foreach ($targetDates as $date) {

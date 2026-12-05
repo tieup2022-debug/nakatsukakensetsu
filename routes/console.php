@@ -20,7 +20,7 @@ $intranetSyncEnabled = fn (): bool => (bool) config('daily_dashboard.sync.enable
     && trim((string) config('daily_dashboard.sync.user', '')) !== ''
     && trim((string) config('daily_dashboard.sync.password', '')) !== '';
 
-foreach (['06:30', '18:30', '20:00'] as $syncTime) {
+foreach (['05:45', '06:30', '12:15', '17:45', '19:00', '21:00'] as $syncTime) {
     Schedule::command('intranet:sync-daily')
         ->dailyAt($syncTime)
         ->withoutOverlapping(15)
