@@ -1359,7 +1359,10 @@ class DailyDashboardService
                     ? $nextDaySection
                     : ($todaySection === '' ? $this->firstSentence($normalized, 140) : '');
 
-                if ($daysDiff === 1) {
+                if ($daysDiff === 1 && $targetDow !== Carbon::SUNDAY) {
+                    $work = $candidate;
+                    $appliesToDate = $work !== '' && ! $this->isRestWork($work);
+                } elseif ($targetDow === Carbon::SUNDAY && $daysDiff <= 2 && preg_match('/日曜/u', $candidate.' '.$noticeSection)) {
                     $work = $candidate;
                     $appliesToDate = $work !== '' && ! $this->isRestWork($work);
                 } elseif ($targetDow === Carbon::MONDAY && $daysDiff <= 3) {
@@ -1815,7 +1818,7 @@ class DailyDashboardService
         ], $threads);
 
         return sha1((string) json_encode([
-            'v' => 2,
+            'v' => 3,
             'date' => $workDate,
             'ai' => $this->resolveAiProvider(),
             'sites' => $siteSig,

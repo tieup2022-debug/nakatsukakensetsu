@@ -586,5 +586,27 @@ HTML;
         $this->assertSame(1, $dashboard['kpis']['parked_sites']);
         $this->assertSame(['R08吉岡', 'R08大沢', 'R08滝ノ下'], array_column($dashboard['sites'], 'workplace_name'));
         $this->assertSame(['R08岩部線'], array_column($dashboard['parked_sites'], 'workplace_name'));
+
+        // 土曜夕方に定型「[2]明日の作業」で投稿された日報は、日曜(12/06)に誤表示されず月曜(12/07)に反映される
+        DB::table('t_board_threads')->insert([
+            'title' => '工事日報：吉岡漁港（土曜分）',
+            'body' => "[1]今日の作業：上部コン取壊し完了\n[2]明日の作業：月曜からの型枠組立準備\n[3]特記事項：特になし",
+            'author_name' => '成沢 仁',
+            'created_at' => $saturday.' 17:30:00',
+            'updated_at' => $saturday.' 17:30:00',
+            'last_activity_at' => $saturday.' 17:30:00',
+        ]);
+
+        $sundayRes = $this->withSession(['login_user_id' => 1])
+            ->get(route('top.daily.dashboard', ['work_date' => '2026-12-06']))
+            ->assertOk();
+        $this->assertSame(0, $sundayRes->viewData('dashboard')['kpis']['active_sites']);
+
+        $mondayRes = $this->withSession(['login_user_id' => 1])
+            ->get(route('top.daily.dashboard', ['work_date' => '2026-12-07']))
+            ->assertOk()
+            ->assertSee('月曜からの型枠組立準備')
+            ->assertSee('落石防護網設置');
+        $this->assertSame(4, $mondayRes->viewData('dashboard')['kpis']['active_sites']);
     }
 }
