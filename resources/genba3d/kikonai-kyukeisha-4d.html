@@ -81,6 +81,15 @@ aside{display:grid;gap:10px;align-content:start;min-width:0}
 details summary{cursor:pointer;font-weight:700}
 .notes{font-size:12.5px;color:var(--fg)}
 .notes ul{margin:6px 0;padding-left:1.2em}
+.scbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.scbtn{font:inherit;text-align:left;border:1px solid var(--line);background:var(--panel);color:var(--fg);border-radius:6px;padding:6px 11px;cursor:pointer;display:grid;gap:1px}
+.scbtn span{font-size:11.5px;color:var(--muted)}
+.scbtn[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 0 0 0 1.5px var(--accent)}
+.tblwrap{overflow-x:auto}
+table.cmp{border-collapse:collapse;width:100%;min-width:640px;font-size:12.5px}
+.cmp th,.cmp td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+.cmp tbody th{color:var(--muted);font-weight:700;white-space:nowrap}
+.cmp td.sel,.cmp th.sel{background:color-mix(in srgb,var(--accent) 9%,transparent)}
 select{font:inherit;font-size:12.5px;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:4px;padding:2px 4px}
 </style>
 
@@ -89,6 +98,14 @@ select{font:inherit;font-size:12.5px;background:var(--panel);color:var(--fg);bor
   <h1>木古内漁港海岸 4D施工モデル</h1>
   <span class="sub">道単局部改良工事（補正）外　SP-7.5〜SP-29.8　計画工程表（令和8年12月10日〜令和9年3月23日）にあわせた施工状況</span>
 </header>
+
+<div class="scbar" role="group" aria-label="計画の案">
+  <span class="sub">計画の案</span>
+  <button class="scbtn" data-sc="P0" aria-pressed="true"><b>今の計画</b><span>計画書どおり（50t・盛土足場）</span></button>
+  <button class="scbtn" data-sc="A" aria-pressed="false"><b>案A 段取りを分ける</b><span>50t（足場）→ 足場撤去 → 25t級（陸側）</span></button>
+  <button class="scbtn" data-sc="B" aria-pressed="false"><b>案B 陸側に70t級</b><span>盛土足場なし・70t級を1回据付</span></button>
+  <label class="sub"><input type="checkbox" id="cmp" checked> 今の計画を薄く重ねる（3Dのクレーン位置・工程表の点線）</label>
+</div>
 
 <div class="main">
   <div class="viewer" id="viewer">
@@ -125,6 +142,8 @@ select{font:inherit;font-size:12.5px;background:var(--panel);color:var(--fg);bor
   <div class="gantt-wrap"><svg id="gantt" viewBox="0 0 1000 300" role="img" aria-label="計画工程表"></svg></div>
 </div>
 
+<section class="card" id="cmpCard"><h2>案の比較</h2><div class="tblwrap"><table id="cmpTbl" class="cmp"></table></div><div class="sub" style="margin-top:6px">作業半径はこのモデルの部材の位置から測った値、日数は概算です。列の見出しを押すと、その案に切り替わります。</div></section>
+
 <section class="card" id="issuesCard"><h2>注意点と改善案</h2><div class="issues" id="issues"></div><div class="sub" style="margin-top:8px">改善案は、このモデルで測った距離をもとにした案です。採用する前に、性能表・現地・監督員と確認してください。</div></section>
 
 <div class="main" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
@@ -147,6 +166,7 @@ select{font:inherit;font-size:12.5px;background:var(--panel);color:var(--fg);bor
       <li>設計図は2次元（PDF）のみのため、標準断面図（SP-20.00）・ブロック平面図・ブロック撤去平面図・仮設工平面図・ブロック詳細図から組み立てた<b>概略モデル</b>です。断面はSP-7.5〜-29.8で同じ形として延ばしています。</li>
       <li>工程は施工計画書の計画工程表（上・中・下旬）を日付に直し、土日と年末年始（12/29〜1/3）を除いた稼働日で、各作業の中を一定の速さで進めています。日々の順番（どの測点から据えるか等）は仮定です。</li>
       <li><b>推定で補ったもの</b>：既設地盤・海底面の形、撤去前の既設ブロックの並び、撤去ブロック仮置場の位置、製作ヤードの位置（実際は木古内町字大平の借地。図では現場の横に模式で表示）、クレーン足場の高さ。</li>
+      <li>「計画の案」で今の計画・案A・案Bを切り替えられます。案A・案Bのクレーンの位置と日程は、このモデルで作業半径を測って組んだ検討用の案で、日数は概算です。</li>
       <li>クレーンは仮設工平面図の50tラフター（SP-24付近）。工事用道路と足場ができてから撤去工の日に搬入・据付し、消波工のあとの仮設撤去の初日に搬出します。休日と吊り作業の無い日はブームを格納します。仮設撤去は計画書の工程表（3月上旬から）より後ろに寄せています。部材をクリックすると、旋回中心からの作業半径を表示します。定格荷重の照合は性能表で確認してください。</li>
       <li>表示していないもの：鉄筋・吊鉄筋、汚濁防止、水叩きの目地、ブロックの細かい形（箱形・多面体で代用）。</li>
     </ul></details>
@@ -160,11 +180,12 @@ select{font:inherit;font-size:12.5px;background:var(--panel);color:var(--fg);bor
 (function(){
 'use strict';
 // ---------- 日付と工程 ----------
-const D0 = new Date(2026,11,10), D1 = new Date(2027,2,23);
+const D0 = new Date(2026,11,10), D1 = new Date(2027,3,2), KOKI_D = new Date(2027,2,23);
 const DAY = 864e5;
 const NDAYS = Math.round((D1-D0)/DAY);
 const dateOf = i => new Date(D0.getTime()+i*DAY);
 const fmt = d => `${d.getFullYear()}/${String(d.getMonth()+1).padStart(2,'0')}/${String(d.getDate()).padStart(2,'0')}`;
+const md = i => {const d=dateOf(i);return `${d.getMonth()+1}/${d.getDate()}`;};
 const isOff = d => { const w=d.getDay(), m=d.getMonth(), dd=d.getDate(); return w===0||w===6||(m===11&&dd>=29)||(m===0&&dd<=3); };
 // 稼働日の累計（その日の終わり時点）
 const workCum=[]; {let c=0; for(let i=0;i<=NDAYS;i++){ if(!isOff(dateOf(i))) c++; workCum.push(c);} }
@@ -172,9 +193,11 @@ const MONTHS=[[2026,11],[2027,0],[2027,1],[2027,2]];
 function thirdStart(t){const [y,m]=MONTHS[Math.floor(t/3)];return new Date(y,m,[1,11,21][t%3]);}
 function thirdEnd(t){const [y,m]=MONTHS[Math.floor(t/3)];const th=t%3;return th<2?new Date(y,m,th?20:10):new Date(y,m+1,0);}
 const dayIdx = d => Math.max(0,Math.min(NDAYS,Math.round((d-D0)/DAY)));
+const KOKI = dayIdx(KOKI_D);
+const dt = (m,d) => dayIdx(new Date(m===12?2026:2027, m===12?11:m-1, d));
 const CAT={common:'#7d8a94',yard:'var(--yard)',land:'var(--new)',tide:'var(--tide)',cure:'var(--cure)',temp:'var(--temp)'};
 const CATNAME={common:'共通',yard:'製作ヤード',land:'陸上作業',tide:'潮待ち作業',cure:'寒中・養生',temp:'仮設'};
-const ACTS=[
+const BASE_ACTS=[
  {id:'jumbi',name:'準備工（起工測量・現地調査・関係者調整）',t:[0,3],cat:'common'},
  {id:'yardK',name:'仮設工（製作ヤード整備・雪寒仮囲い）',t:[1,2],cat:'yard'},
  {id:'seisaku',name:'ブロック製作（スカラ90個・ジュゴン65個）',t:[2,6],cat:'yard'},
@@ -189,12 +212,39 @@ const ACTS=[
  {id:'kasetsuTekkyo',name:'仮設撤去（クレーン搬出・足場・敷鉄板・工事用道路）・ヤード原形復旧',t:[10,11],cat:'temp'},
  {id:'kataduke',name:'出来形測定・後片付け',t:[9,11],cat:'common'},
 ];
-ACTS.forEach(a=>{ a.s=dayIdx(Math.max(thirdStart(a.t[0]),D0)); a.e=dayIdx(Math.min(thirdEnd(a.t[1]),D1)); });
-// 仮設撤去は消波工（クレーン作業）が終わった翌日から
-{const kt=ACTS.find(a=>a.id==='kasetsuTekkyo'),sh=ACTS.find(a=>a.id==='shoha');kt.s=Math.min(NDAYS,sh.e+1);kt.e=NDAYS;}
-const ACT=Object.fromEntries(ACTS.map(a=>[a.id,a]));
-function prog(id,day){const a=ACT[id];const before=a.s>0?workCum[a.s-1]:0;const tot=workCum[a.e]-before;if(tot<=0)return day>=a.e?1:0;return Math.max(0,Math.min(1,(workCum[day]-before)/tot));}
-const PLAN=[[0,0],[dayIdx(new Date(2026,11,31)),8],[dayIdx(new Date(2027,0,31)),35],[dayIdx(new Date(2027,1,28)),80],[NDAYS,100]];
+const EXTRA_ACTS={
+ padTekkyo:{name:'50t搬出・クレーン足場の撤去',cat:'temp'},
+ hifuku2:{name:'25t級を陸側に据付・足場下のスカラブロック上段',cat:'tide'},
+ namikaeshi2:{name:'足場下の波返（SP-19.4〜-26.5）・寒中養生',cat:'cure'},
+ umemodoshi2:{name:'足場下の埋戻・水叩き',cat:'land'},
+};
+// 計画の案。dates は [開始(月,日), 終了(月,日)]。日数は概算
+const SCN={
+ P0:{key:'P0',label:'今の計画',sub:'計画書どおり（50t・盛土足場）',pad:true,padOff:'kasetsuTekkyo'},
+ A:{key:'A',label:'案A 段取りを分ける',sub:'50t（足場）→ 足場撤去 → 25t級（陸側）',pad:true,padOff:'padTekkyo',split:true,
+   extra:['padTekkyo','hifuku2','namikaeshi2','umemodoshi2'],
+   dates:{hifuku:[[2,11],[2,24]],namikaeshi:[[2,21],[3,5]],shoha:[[2,22],[3,12]],umemodoshi:[[3,1],[3,8]],padTekkyo:[[3,15],[3,16]],hifuku2:[[3,17],[3,19]],namikaeshi2:[[3,19],[3,29]],umemodoshi2:[[3,29],[3,31]],kasetsuTekkyo:[[3,30],[4,1]],kataduke:[[3,1],[4,2]]},
+   names:{hifuku:'表法被覆工（足場にかからないスカラ）',namikaeshi:'波返工（SP-10.9〜-19.4）',shoha:'消波工（有材71個・新材65個、3/12までに詰める）',umemodoshi:'埋戻・水叩き（足場の外）',kasetsuTekkyo:'25t搬出・工事用道路の撤去・ヤード原形復旧'}},
+ B:{key:'B',label:'案B 陸側に70t級',sub:'盛土足場なし・70t級を1回据付',pad:false,
+   dates:{kasetsu:[[1,4],[1,8]]},
+   names:{kasetsu:'仮設工（工事用道路・クレーン据付位置の敷鉄板）',kasetsuTekkyo:'仮設撤去（70t搬出・敷鉄板・工事用道路）・ヤード原形復旧'}},
+};
+let SC=SCN.P0;
+function buildActs(key){
+  const sc=SCN[key];
+  const list=BASE_ACTS.map(a=>({...a,s:dayIdx(Math.max(thirdStart(a.t[0]),D0)),e:dayIdx(Math.min(thirdEnd(a.t[1]),KOKI_D))}));
+  const by=Object.fromEntries(list.map(a=>[a.id,a]));
+  // 仮設撤去は消波工（クレーン作業）が終わった翌日から
+  by.kasetsuTekkyo.s=Math.min(KOKI,by.shoha.e+1);by.kasetsuTekkyo.e=KOKI;
+  (sc.extra||[]).forEach(id=>{const a={id,...EXTRA_ACTS[id],s:0,e:0};list.splice(list.findIndex(x=>x.id==='kasetsuTekkyo'),0,a);by[id]=a;});
+  Object.entries(sc.dates||{}).forEach(([id,[a,b]])=>{by[id].s=dt(...a);by[id].e=dt(...b);});
+  Object.entries(sc.names||{}).forEach(([id,n])=>{by[id].name=n;});
+  return list;
+}
+let ACTS=buildActs('P0'), ACT=Object.fromEntries(ACTS.map(a=>[a.id,a]));
+const ACTS_P0=buildActs('P0');
+function prog(id,day){const a=ACT[id];if(!a)return 0;const before=a.s>0?workCum[a.s-1]:0;const tot=workCum[a.e]-before;if(tot<=0)return day>=a.e?1:0;return Math.max(0,Math.min(1,(workCum[day]-before)/tot));}
+const PLAN=[[0,0],[dayIdx(new Date(2026,11,31)),8],[dayIdx(new Date(2027,0,31)),35],[dayIdx(new Date(2027,1,28)),80],[KOKI,100]];
 function planPct(day){for(let i=1;i<PLAN.length;i++){const [a,pa]=PLAN[i-1],[b,pb]=PLAN[i];if(day<=b)return pa+(pb-pa)*(day-a)/(b-a);}return 100;}
 
 // ---------- 断面（d=波返前面から海側への距離, z=標高D.L.） ----------
@@ -279,20 +329,20 @@ function contPart(key,poly,s0,s1,material,act,k0,k1,info,nseg){
   for(let i=0;i<nseg;i++){
     const a=s0+(s1-s0)*i/nseg,b=s0+(s1-s0)*(i+1)/nseg;
     const m=extrude(poly,a,b,material);
-    const k=k0+(k1-k0)*(i+1)/nseg;
-    const show=appearAt(act,k);
-    reg(m,groups.new,info,show); segs.push({a,b,show});
+    const seg={a,b,act0:act,k0,k1,act,k:k0+(k1-k0)*(i+1)/nseg,onPad:key!=='ripBase'&&(a+b)/2>19.4};
+    seg.show=day=>prog(seg.act,day)>=seg.k;
+    reg(m,groups.new,{...info,seg},seg.show); segs.push(seg);
   }
   contParts.push({key,poly,material,segs});
 }
 contPart('ripBase',P.ripBase,S0,S1,M.rip,'kiso',0,0.4,{n:'基礎捨石（中割石 30〜300kg/個）',spec:'法尻部・荒均し ±30cm',act:'kiso',src:SRC.dan});
 contPart('ripSlope',P.ripSlope,SC0,SC1,M.rip,'hifuku',0,0.35,{n:'基礎捨石（表法被覆工）',spec:'中割石　厚0.50m　荒均し',act:'hifuku',src:SRC.dan});
 contPart('base',P.base,SC0,SC1,M.base,'namikaeshi',0,0.15,{n:'波返し基礎　切込砕石 t=0.30m',spec:'0〜80mm',act:'namikaeshi',src:SRC.dan});
-contPart('footing',P.footing,SC0,SC1,M.conc,'namikaeshi',0.15,0.45,{n:'波返し工（C-5S）底版',spec:'幅2.06m（0.50+1.06+0.50）厚0.30m',act:'namikaeshi',src:SRC.dan},4);
-contPart('wall',P.wall,SC0,SC1,M.conc,'namikaeshi',0.45,0.95,{n:'波返し工（C-5S）h=1.20m',spec:'天端 +4.20　寒中コンクリート・給熱養生',act:'namikaeshi',src:SRC.dan},4);
+contPart('footing',P.footing,SC0,SC1,M.conc,'namikaeshi',0.15,0.45,{n:'波返し工（C-5S）底版',spec:'幅2.06m（0.50+1.06+0.50）厚0.30m',act:'namikaeshi',src:SRC.dan});
+contPart('wall',P.wall,SC0,SC1,M.conc,'namikaeshi',0.45,0.95,{n:'波返し工（C-5S）h=1.20m',spec:'天端 +4.20　寒中コンクリート・給熱養生',act:'namikaeshi',src:SRC.dan});
 contPart('backfill',P.backfill,SC0,SC1,M.fill,'umemodoshi',0,0.6,{n:'埋戻・盛土',spec:'波返し背面',act:'umemodoshi',src:SRC.dan});
-contPart('apron',P.apron,SC0,SC1,M.apron,'umemodoshi',0.6,0.95,{n:'水叩きコンクリート t=0.20m',spec:'切込砕石 t=0.20m の上　勾配3%',act:'umemodoshi',src:SRC.dan},3);
-contPart('ditch',P.ditch,SC0,SC1,M.conc,'umemodoshi',0.6,1,{n:'U型側溝 300B',spec:'',act:'umemodoshi',src:SRC.dan},3);
+contPart('apron',P.apron,SC0,SC1,M.apron,'umemodoshi',0.6,0.95,{n:'水叩きコンクリート t=0.20m',spec:'切込砕石 t=0.20m の上　勾配3%',act:'umemodoshi',src:SRC.dan});
+contPart('ditch',P.ditch,SC0,SC1,M.conc,'umemodoshi',0.6,1,{n:'U型側溝 300B',spec:'',act:'umemodoshi',src:SRC.dan});
 
 // ---------- 既設（範囲外の護岸。形は今回断面と同じと仮定） ----------
 const oldInfo={n:'既設護岸（緩傾斜式）',spec:'今回範囲外。形は標準断面と同じと仮定して表示',act:null,src:SRC.block};
@@ -304,7 +354,7 @@ oldRanges.forEach(([a,b])=>{
 [['ripBase','hollowF','hollowI','mound']].flat().forEach(k=>reg(extrude(P[k],-14,S0,M.old),groups.old,oldInfo,()=>true));
 
 // ---------- ブロック類 ----------
-const crane={s:24.2,d:2.2,z:4.4};
+const crane={s:24.2,d:2.2,z:4.4,type:'50t'};
 const radiusFromCrane=(s,d)=>Math.hypot(s-crane.s,d-crane.d);
 const blocks={scara:[],hollow:[],hollowKari:[],jugonNew:[],jugonOld:[],oldHollow:[],oldShoha:[]};
 // スカラブロック：8段（上端B型6・中6段×13列=78・下端A型6）
@@ -324,9 +374,8 @@ const blocks={scara:[],hollow:[],hollowKari:[],jugonNew:[],jugonOld:[],oldHollow
   list.forEach((b,i)=>{
     const m=boxMesh(b.w,0.6,1.26,M.scara); m.position.set(b.s,b.z,b.d); m.rotation.x=th;
     const kIn=0.35+0.65*(i+1)/list.length;
-    b.kIn=kIn; b.kMade=0.58*(i+1)/list.length; b.mesh=m;
-    const R=radiusFromCrane(b.s,b.d);
-    reg(m,groups.new,{n:'スカラブロック2t '+b.type,spec:`据付 ${i+1}/90 個目　体積1.027m³（標準）`,act:'hifuku',src:SRC.block+'・'+SRC.shosai,R,ton:2.4},appearAt('hifuku',kIn));
+    b.kIn=kIn; b.kMade=0.58*(i+1)/list.length; b.mesh=m; b.act='hifuku'; b.onPad=b.s>19.4&&b.d<7.4;
+    reg(m,groups.new,{n:'スカラブロック2t '+b.type,spec:`体積1.027m³（標準タイプ）`,act:'hifuku',src:SRC.block+'・'+SRC.shosai,bref:b},day=>prog(b.act,day)>=b.kIn);
     blocks.scara.push(b);
   });
 }
@@ -344,7 +393,7 @@ const blocks={scara:[],hollow:[],hollowKari:[],jugonNew:[],jugonOld:[],oldHollow
   list.forEach((b,i)=>{
     const m=boxMesh(1.14,0.68,1.14,M.hollow); m.position.set(b.s,b.z,b.d); m.rotation.x=b.rot;
     b.kIn=0.4+0.55*(i+1)/list.length; b.mesh=m;
-    reg(m,groups.new,{n:'ホロースケヤー1t型（撤去材を再据付）',spec:`据付 ${i+1}/72 個目　体積0.443m³　参考重量1.02t`,act:'kiso',src:SRC.block+'・'+SRC.shosai,R:radiusFromCrane(b.s,b.d),ton:1.02},appearAt('kiso',b.kIn));
+    reg(m,groups.new,{n:'ホロースケヤー1t型（撤去材を再据付）',spec:`据付 ${i+1}/72 個目　体積0.443m³　参考重量1.02t`,act:'kiso',src:SRC.block+'・'+SRC.shosai,bref:b},appearAt('kiso',b.kIn));
     blocks.hollow.push(b);
   });
   // 仮置き26個（SP-26.8〜-29.8の法面、2列×7個×2段の一部）
@@ -375,8 +424,8 @@ function jugonMesh(material,b){const m=new THREE.Mesh(jg,material);m.add(new THR
 const oldPos=placeMound(71,S0,MDsplit,-0.25);
 const reOld=placeMound(71,S0,MDsplit,0), newPos=placeMound(65,MDsplit,MD1,0);
 reOld.sort((a,b)=>a.layer-b.layer||a.s-b.s); newPos.sort((a,b)=>a.layer-b.layer||a.s-b.s);
-reOld.forEach((b,i)=>{b.kIn=0.52*(i+1)/71;b.mesh=jugonMesh(M.jugonOld,b);reg(b.mesh,groups.new,{n:'ジュゴンブロック2t型（有材・再据付）',spec:`有材 ${i+1}/71 個目　撤去材を仮置場から運搬`,act:'shoha',src:SRC.block,R:radiusFromCrane(b.s,b.d),ton:1.84},appearAt('shoha',b.kIn));blocks.jugonOld.push(b);});
-newPos.forEach((b,i)=>{b.kIn=0.52+0.48*(i+1)/65;b.kMade=0.58+0.42*(i+1)/65;b.mesh=jugonMesh(M.jugonNew,b);reg(b.mesh,groups.new,{n:'ジュゴンブロック2t型（新材）',spec:`新材 ${i+1}/65 個目　体積0.800m³　参考重量1.84t`,act:'shoha',src:SRC.block+'・'+SRC.shosai,R:radiusFromCrane(b.s,b.d),ton:1.84},appearAt('shoha',b.kIn));blocks.jugonNew.push(b);});
+reOld.forEach((b,i)=>{b.kIn=0.52*(i+1)/71;b.mesh=jugonMesh(M.jugonOld,b);reg(b.mesh,groups.new,{n:'ジュゴンブロック2t型（有材・再据付）',spec:`有材 ${i+1}/71 個目　撤去材を仮置場から運搬`,act:'shoha',src:SRC.block,bref:b},appearAt('shoha',b.kIn));blocks.jugonOld.push(b);});
+newPos.forEach((b,i)=>{b.kIn=0.52+0.48*(i+1)/65;b.kMade=0.58+0.42*(i+1)/65;b.mesh=jugonMesh(M.jugonNew,b);reg(b.mesh,groups.new,{n:'ジュゴンブロック2t型（新材）',spec:`新材 ${i+1}/65 個目　体積0.800m³　参考重量1.84t`,act:'shoha',src:SRC.block+'・'+SRC.shosai,bref:b},appearAt('shoha',b.kIn));blocks.jugonNew.push(b);});
 // 撤去前の既設（消波71 → 先に撤去、ホロースケヤー98 → 後に撤去）
 oldPos.sort((a,b)=>b.layer-a.layer||a.s-b.s);
 oldPos.forEach((b,i)=>{b.kOut=0.45*(i+1)/71;const m=jugonMesh(M.old,b);reg(m,groups.old,{n:'既設消波ブロック（撤去 → 仮置き → 再据付）',spec:`撤去 ${i+1}/71 個目　並びは推定`,act:'tekkyo',src:SRC.tekkyo},day=>prog('tekkyo',day)<b.kOut);blocks.oldShoha.push(b);});
@@ -393,9 +442,9 @@ oldPos.forEach((b,i)=>{b.kOut=0.45*(i+1)/71;const m=jugonMesh(M.old,b);reg(m,gro
 
 // 吊荷の名前と重さ（t）。スカラ標準は 1.027m³×2.30t/m³
 blocks.scara.forEach(b=>{b.ton=b.r===0?1.35:b.r===7?1.08:2.36;b.nm='スカラブロック2t '+b.type;});
-blocks.hollow.forEach(b=>{b.ton=1.02;b.nm='ホロースケヤー1t（再据付）';});
-blocks.jugonOld.forEach(b=>{b.ton=1.84;b.nm='ジュゴンブロック2t型（有材）';});
-blocks.jugonNew.forEach(b=>{b.ton=1.84;b.nm='ジュゴンブロック2t型（新材）';});
+blocks.hollow.forEach(b=>{b.act='kiso';b.ton=1.02;b.nm='ホロースケヤー1t（再据付）';});
+blocks.jugonOld.forEach(b=>{b.act='shoha';b.ton=1.84;b.nm='ジュゴンブロック2t型（有材）';});
+blocks.jugonNew.forEach(b=>{b.act='shoha';b.ton=1.84;b.nm='ジュゴンブロック2t型（新材）';});
 blocks.oldShoha.forEach(b=>{b.ton=1.84;b.nm='既設消波ブロック（撤去）';});
 blocks.oldHollow.forEach(b=>{b.ton=1.02;b.nm='既設ホロースケヤー（撤去）';});
 // ---------- 地盤（床掘で下がる） ----------
@@ -424,12 +473,22 @@ const water=new THREE.Mesh(new THREE.PlaneGeometry(GS1-GS0,70),M.water);water.ro
 {const r=boxMesh(GS1-GS0,0.05,9,mat(0x5d6166),false);r.position.set((GS0+GS1)/2,gEx(-52)+0.03,-52);groups.ground.add(r);}
 
 // ---------- 仮設（クレーン足場・敷鉄板・クレーン） ----------
-const padPoly=[[-2.6,4.4],[7.4,4.4],[7.4,1.95],[0,3.1],[-2.6,4.4]];
+const padPoly=[[-2.6,4.4],[7.4,4.4],[7.4,1.95],[0,3.0]];
+const padShow=day=>SC.pad&&prog('kasetsu',day)>=0.3&&prog(SC.padOff,day)<0.75;
+const inPad=(s,d)=>s>19.4&&s<33&&d>-2.6&&d<7.4;
+// クレーンの据付位置（案A・案Bの陸側の位置は、このモデルで作業半径を測って決めた案）
+const POS={c50:{s:24.2,d:2.2,z:4.4},c25:{s:23,d:-6.5,z:gEx(-6.5)+0.06},c70:{s:17.2,d:-8,z:gEx(-8)+0.06}};
 {
   const pad=extrude([[-2.6,4.4],[7.4,4.4],[7.4,1.95],[0,3.0]],19.4,33,M.bag);
-  reg(pad,groups.temp,{n:'クレーン足場（盛土・大型土のう）',spec:'仮設工平面図の位置。高さ +4.4 は推定',act:'kasetsu',src:SRC.kasetsu},between('kasetsu',0.3,'kasetsuTekkyo',0.75));
+  reg(pad,groups.temp,{n:'クレーン足場（盛土・大型土のう）',spec:'仮設工平面図の位置。高さ +4.4 は推定',act:'kasetsu',src:SRC.kasetsu},padShow);
   const pl=boxMesh(13.6,0.06,10,M.plate);pl.position.set(26.2,4.43,2.4);
-  reg(pl,groups.temp,{n:'敷鉄板（重機用）12枚',spec:'22×1524×6096　1.604t/枚',act:'kasetsu',src:SRC.kasetsu},between('kasetsu',0.38,'kasetsuTekkyo',0.55));
+  reg(pl,groups.temp,{n:'敷鉄板（重機用）12枚',spec:'22×1524×6096　1.604t/枚',act:'kasetsu',src:SRC.kasetsu},day=>SC.pad&&prog('kasetsu',day)>=0.38&&prog(SC.padOff,day)<0.55);
+  const p70=boxMesh(13.6,0.06,10,M.plate);p70.position.set(POS.c70.s+0.6,POS.c70.z-0.03,POS.c70.d);
+  reg(p70,groups.temp,{n:'敷鉄板（70t級の据付位置）',spec:'案B：盛土の足場は作らず、陸側の地盤に敷鉄板を敷いて据える',act:'kasetsu',src:'案B（このモデルの検討）'},day=>SC.key==='B'&&prog('kasetsu',day)>=0.6&&prog('kasetsuTekkyo',day)<0.55);
+  const p25=boxMesh(11.6,0.06,8.4,M.plate);p25.position.set(POS.c25.s+0.5,POS.c25.z-0.03,POS.c25.d);
+  reg(p25,groups.temp,{n:'敷鉄板（25t級の据付位置）',spec:'案A：足場を撤去したあと、波返の背後に敷いて25t級を据える',act:'padTekkyo',src:'案A（このモデルの検討）'},day=>SC.key==='A'&&prog('padTekkyo',day)>=1&&prog('kasetsuTekkyo',day)<0.55);
+  {const [s0,d0,s1,d1]=[33,-0.9,POS.c70.s+6,POS.c70.d+1];const L=Math.hypot(s1-s0,d1-d0);const m=boxMesh(L,0.06,3.05,M.plate);m.position.set((s0+s1)/2,Math.max(gEx((d0+d1)/2),4.4)+0.03,(d0+d1)/2);m.rotation.y=-Math.atan2(d1-d0,s1-s0);
+   reg(m,groups.temp,{n:'工事用道路（70t級の据付位置まで）',spec:'案B',act:'kasetsu',src:'案B（このモデルの検討）'},day=>SC.key==='B'&&prog('kasetsu',day)>=0.5&&prog('kasetsuTekkyo',day)<0.95);}
   // 工事用道路（敷鉄板34枚）
   const path=[[33,-0.9],[37.8,-1.7],[44.8,-5.2],[50.9,-12.2],[54.3,-20.9],[55.2,-33.9],[54.3,-49.6]];
   for(let i=1;i<path.length;i++){const [s0,d0]=path[i-1],[s1,d1]=path[i];const L=Math.hypot(s1-s0,d1-d0);
@@ -498,7 +557,7 @@ const wireMat=new THREE.LineBasicMaterial({color:0x222222});
 const ropes=new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(Array.from({length:8},()=>new THREE.Vector3())),wireMat);groups.temp.add(ropes);
 const slings=new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(Array.from({length:8},()=>new THREE.Vector3())),new THREE.LineBasicMaterial({color:0x2a5db0}));groups.temp.add(slings);
 const ringLine=new THREE.Line(new THREE.BufferGeometry().setFromPoints(Array.from({length:97},()=>new THREE.Vector3())),new THREE.LineDashedMaterial({color:0x1f5f8b,dashSize:0.8,gapSize:0.5}));groups.temp.add(ringLine);
-function drawRing(){ringLine.visible=ringR>0&&craneG.visible;if(!ringLine.visible)return;const ps=ringLine.geometry.attributes.position;for(let i=0;i<=96;i++){const a=i/96*Math.PI*2,x=crane.s+ringR*Math.cos(a),z=crane.d+ringR*Math.sin(a);ps.setXYZ(i,x,Math.max(gEx(z),0.31,z<8&&x>19&&x<33?4.45:0)+0.12,z);}ps.needsUpdate=true;ringLine.geometry.computeBoundingSphere();ringLine.computeLineDistances();}
+function drawRing(){ringLine.visible=ringR>0&&craneG.visible;if(!ringLine.visible)return;const ps=ringLine.geometry.attributes.position;const day=+daySl.value;for(let i=0;i<=96;i++){const a=i/96*Math.PI*2,x=crane.s+ringR*Math.cos(a),z=crane.d+ringR*Math.sin(a);ps.setXYZ(i,x,Math.max(gEx(z),0.31,inPad(x,z)&&padShow(day)?4.45:0)+0.12,z);}ps.needsUpdate=true;ringLine.geometry.computeBoundingSphere();ringLine.computeLineDistances();}
 groups.temp.add(craneG);
 const craneInfo={n:'50tラフタークレーン',spec:'旋回中心 SP-24.2付近（仮設工平面図）。アウトリガ幅7.4m（余裕込8.4m）。R=22m 2t吊・R=24m 1t吊・R=14m 生コンバケット。形は一般的なラフタークレーンの模式',act:'tekkyo',src:SRC.kasetsu};
 craneG.traverse(c=>{if(c.isMesh){c.userData.info=craneInfo;pickables.push(c);}});hookG.traverse(c=>{if(c.isMesh){c.userData.info=craneInfo;pickables.push(c);}});
@@ -506,10 +565,10 @@ craneG.traverse(c=>{if(c.isMesh){c.userData.info=craneInfo;pickables.push(c);}})
 const crPose={yaw:0,al:0.04,L:10.2,hookY:null,tgt:null}, crGoal={yaw:0,al:0.04,L:10.2,tgt:null};
 function craneGoal(tgt){
   if(!tgt){Object.assign(crGoal,{yaw:0,al:0.04,L:10.2,tgt:null});return;}
-  const dx=tgt.s-crane.s,dz=tgt.d-crane.d,R=Math.hypot(dx,dz);
+  const dx=tgt.s-crane.s,dz=tgt.d-crane.d,R=Math.hypot(dx,dz),sc=craneG.scale.x;
   const yaw=Math.atan2(-dz,dx);
-  const footY=crane.z+1.85+BOOM_F.y, tipY=tgt.z+0.6+5.2, rh=Math.max(2,R-BOOM_F.x-0.5);
-  const al=Math.min(1.35,Math.atan2(tipY-footY,rh)), L=Math.max(10.2,Math.min(40,Math.hypot(rh,tipY-footY)));
+  const footY=crane.z+(1.85+BOOM_F.y)*sc, tipY=tgt.z+0.6+5.2, rh=Math.max(2,R-(BOOM_F.x+0.5)*sc);
+  const al=Math.min(1.35,Math.atan2(tipY-footY,rh)), L=Math.max(10.2,Math.min(44,Math.hypot(rh,tipY-footY)/sc));
   Object.assign(crGoal,{yaw,al,L,tgt});
 }
 function cranePose(snap){
@@ -540,14 +599,21 @@ function cranePose(snap){
     const p=t?new THREE.Vector3(t.s+a,t.z+0.35,t.d+b):hkp;sp.setXYZ(i*2,hkp.x,hkp.y,hkp.z);sp.setXYZ(i*2+1,p.x,p.y,p.z);});
   sp.needsUpdate=true;slings.geometry.computeBoundingSphere();slings.visible=!!t&&craneG.visible;
 }
-const craneShow=day=>day>=ACT.tekkyo.s&&prog('kasetsu',day)>=0.38&&day<=craneDepartDay();
 // 作業半径
-[[14,'R=14m 生コンバケット'],[22,'R=22m 2t吊'],[24,'R=24m 1t吊']].forEach(([r,t])=>{
+function buildRadius(){groups.radius.clear();
+ [[14,0xc0392b],[22,0xc0392b],[24,0x2e8b57]].forEach(([r,c])=>{
   const pts=[];for(let i=0;i<=96;i++){const a=i/96*Math.PI*2;pts.push(new THREE.Vector3(crane.s+r*Math.cos(a),0.0,crane.d+r*Math.sin(a)));}
   pts.forEach(p=>p.y=Math.max(gEx(p.z),0.31)+0.15);
-  groups.radius.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),new THREE.LineDashedMaterial({color:r===22?0xc0392b:r===24?0x2e8b57:0xc0392b,dashSize:1,gapSize:0.6})).computeLineDistances());
-});
-groups.radius.visible=false;
+  groups.radius.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),new THREE.LineDashedMaterial({color:c,dashSize:1,gapSize:0.6})).computeLineDistances());});}
+buildRadius();groups.radius.visible=false;
+// 今の計画のクレーン位置（案を見ているときに薄く重ねる）
+const ghostG=new THREE.Group();scene.add(ghostG);ghostG.visible=false;
+{const gmP=new THREE.MeshBasicMaterial({color:0xb08a3e,transparent:true,opacity:0.22,depthWrite:false,side:THREE.DoubleSide});
+ const gmC=new THREE.MeshBasicMaterial({color:0xf0b91c,transparent:true,opacity:0.3,depthWrite:false});
+ const gp=extrude(padPoly,19.4,33,gmP);ghostG.add(gp);
+ const gc=new THREE.Mesh(new THREE.BoxGeometry(11,3.2,2.6),gmC);gc.position.set(POS.c50.s+0.6,POS.c50.z+1.6,POS.c50.d);ghostG.add(gc);
+ const pts=[];for(let i=0;i<=96;i++){const a=i/96*Math.PI*2,x=POS.c50.s+22*Math.cos(a),z=POS.c50.d+22*Math.sin(a);pts.push(new THREE.Vector3(x,Math.max(gEx(z),0.31)+0.2,z));}
+ ghostG.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),new THREE.LineDashedMaterial({color:0x7d878d,dashSize:0.6,gapSize:0.6})).computeLineDistances());}
 
 // ---------- 製作ヤード（模式）・撤去材仮置場（推定） ----------
 const YARD={s:64,d:-24};
@@ -558,7 +624,7 @@ const YARD={s:64,d:-24};
 }
 const yardStock={scara:[],jugon:[]};
 blocks.scara.forEach((b,i)=>{const m=boxMesh(1.13,0.6,1.26,M.stock);const col=i%10,row=Math.floor(i/10)%5,lay=Math.floor(i/50);m.position.set(YARD.s+14+col*1.35,gEx(YARD.d)+0.4+lay*0.65,YARD.d-1-row*1.5);
-  reg(m,groups.yard,{n:'スカラブロック2t（製作済み・ヤード仮置き）',spec:'寒中コンクリート。強度確認後に現場へ運搬',act:'seisaku',src:SRC.shosai},day=>prog('seisaku',day)>=b.kMade&&prog('hifuku',day)<b.kIn);});
+  reg(m,groups.yard,{n:'スカラブロック2t（製作済み・ヤード仮置き）',spec:'寒中コンクリート。強度確認後に現場へ運搬',act:'seisaku',src:SRC.shosai},day=>prog('seisaku',day)>=b.kMade&&prog(b.act,day)<b.kIn);});
 blocks.jugonNew.forEach((b,i)=>{const col=i%9,row=Math.floor(i/9);const p={s:YARD.s+14+col*1.5,d:YARD.d-9-row*1.5,z:gEx(YARD.d)+0.7,rx:b.rx,ry:b.ry};const m=jugonMesh(M.stock,p);
   reg(m,groups.yard,{n:'ジュゴンブロック2t型（製作済み・ヤード仮置き）',spec:'段積みしない',act:'seisaku',src:SRC.shosai},day=>prog('seisaku',day)>=b.kMade&&prog('shoha',day)<b.kIn);});
 const KARI={s:30,d:-11};
@@ -575,7 +641,18 @@ function sprite(text,size=1){const c=document.createElement('canvas');const ctx=
   const t=new THREE.CanvasTexture(c);const s=new THREE.Sprite(new THREE.SpriteMaterial({map:t,depthTest:false}));s.scale.set(w/c.height*size*1.2,size*1.2,1);s.renderOrder=5;return s;}
 [[-10,'SP-10'],[-15,'SP-15'],[-20,'SP-20'],[-25,'SP-25'],[-30,'SP-30'],[0,'BP=0.00']].forEach(([sp,t])=>{const s=sprite(t,0.9);s.position.set(-sp,7.2,-5);groups.labels.add(s);
   groups.labels.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-sp,6.6,-5),new THREE.Vector3(-sp,gEx(-5),-5)]),new THREE.LineBasicMaterial({color:0x555555})));});
-[[YARD.s+12,7.5,YARD.d-6,'ブロック製作ヤード（模式・実際は字大平の借地）'],[KARI.s+8,7.5,KARI.d-4,'撤去ブロック仮置場（位置は推定）'],[40,7,-52,'国道228号'],[18,4,40,'海側'],[crane.s,16,crane.d-3,'50tラフター']].forEach(([s,z,d,t])=>{const sp=sprite(t,t==='50tラフター'?0.7:1.1);sp.position.set(s,z,d);groups.labels.add(sp);});
+[[YARD.s+12,7.5,YARD.d-6,'ブロック製作ヤード（模式・実際は字大平の借地）'],[KARI.s+8,7.5,KARI.d-4,'撤去ブロック仮置場（位置は推定）'],[40,7,-52,'国道228号'],[18,4,40,'海側']].forEach(([s,z,d,t])=>{const sp=sprite(t,1.1);sp.position.set(s,z,d);groups.labels.add(sp);});
+let craneLabel=null;
+const CRANE_T={'25t':{scale:0.85,name:'25t級ラフタークレーン',spec:'案A：足場を撤去したあと、波返の背後（SP-23付近）に据えて、足場下のスカラ上段と波返を施工。定格荷重は性能表で確認'},
+ '50t':{scale:1,name:'50tラフタークレーン',spec:'旋回中心 SP-24.2付近（仮設工平面図）。アウトリガ幅7.4m（余裕込8.4m）。R=22m 2t吊・R=24m 1t吊・R=14m 生コンバケット'},
+ '70t':{scale:1.15,name:'70t級ラフタークレーン',spec:'案B：盛土の足場を作らず、陸側（波返前面から約8m、SP-17付近）の敷鉄板の上に1回据える。定格荷重は性能表で確認'}};
+function setCrane(ce){
+  Object.assign(crane,ce.pos,{type:ce.type});const t=CRANE_T[ce.type];
+  craneG.position.set(crane.s,crane.z,crane.d);craneG.scale.setScalar(t.scale);
+  craneInfo.n=t.name+'（形は一般的なラフタークレーンの模式）';craneInfo.spec=t.spec;craneInfo.act=ce.acts[0];
+  if(craneLabel){groups.labels.remove(craneLabel);}craneLabel=sprite(t.name.replace('ラフタークレーン','ラフター'),0.7);craneLabel.position.set(crane.s,16,crane.d-3);groups.labels.add(craneLabel);
+  buildRadius();craneInit=false;curCraneType=ce.type+ce.pos.s;
+}
 
 // ---------- 断面のキャップ（切り口の塗り） ----------
 const capGroup=new THREE.Group();scene.add(capGroup);
@@ -614,24 +691,25 @@ function drawGantt(){
   const svg=$('gantt');const L=250,R=990,top=26,rh=20;const H=top+ACTS.length*rh+10;svg.setAttribute('viewBox',`0 0 1000 ${H}`);
   const x=d=>L+(R-L)*d/NDAYS;let h='';
   // 月の区切り
-  [[0,'12月'],[dayIdx(new Date(2027,0,1)),'1月'],[dayIdx(new Date(2027,1,1)),'2月'],[dayIdx(new Date(2027,2,1)),'3月']].forEach(([d,t])=>{h+=`<line x1="${x(d)}" x2="${x(d)}" y1="8" y2="${H-6}" stroke="var(--line)"/><text class="m" x="${x(d)+4}" y="18">${t}</text>`;});
+  [[0,'12月'],[dayIdx(new Date(2027,0,1)),'1月'],[dayIdx(new Date(2027,1,1)),'2月'],[dayIdx(new Date(2027,2,1)),'3月'],[dayIdx(new Date(2027,3,1)),'4月']].forEach(([d,t])=>{h+=`<line x1="${x(d)}" x2="${x(d)}" y1="8" y2="${H-6}" stroke="var(--line)"/><text class="m" x="${x(d)+4}" y="18">${t}</text>`;});
   h+=`<rect x="${x(dayIdx(new Date(2026,11,29)))}" y="22" width="${x(dayIdx(new Date(2027,0,4)))-x(dayIdx(new Date(2026,11,29)))}" height="${H-28}" fill="var(--line)" opacity="0.6"/><text class="m" x="${x(dayIdx(new Date(2026,11,29)))+2}" y="${H-2}">年末年始</text>`;
-  ACTS.forEach((a,i)=>{const y=top+i*rh;h+=`<text x="4" y="${y+13}" font-size="11.5">${a.name.length>22?a.name.slice(0,21)+'…':a.name}</text><title>${a.name}</title>`;
+  h+=`<line x1="${x(KOKI+0.5)}" x2="${x(KOKI+0.5)}" y1="8" y2="${H-6}" stroke="#c0392b" stroke-width="1.5" stroke-dasharray="4 3"/><text class="m" x="${x(KOKI+0.5)-4}" y="${H-2}" text-anchor="end" style="fill:#c0392b">工期末 3/23</text>`;
+  const cmp=$('cmp')&&$('cmp').checked&&SC.key!=='P0';
+  ACTS.forEach((a,i)=>{const y=top+i*rh;const g=cmp&&ACTS_P0.find(b=>b.id===a.id);
+    if(g&&(g.s!==a.s||g.e!==a.e))h+=`<rect x="${x(g.s)}" y="${y+2}" width="${Math.max(3,x(g.e)-x(g.s))}" height="${rh-5}" rx="2" fill="none" stroke="var(--muted)" stroke-dasharray="3 2"><title>今の計画：${fmt(dateOf(g.s))}〜${fmt(dateOf(g.e))}</title></rect>`;h+=`<text x="4" y="${y+13}" font-size="11.5">${a.name.length>22?a.name.slice(0,21)+'…':a.name}</text><title>${a.name}</title>`;
     h+=`<rect class="gb" data-s="${a.s}" x="${x(a.s)}" y="${y+3}" width="${Math.max(3,x(a.e)-x(a.s))}" height="${rh-7}" rx="2" fill="${CAT[a.cat]}" style="cursor:pointer"><title>${a.name}　${fmt(dateOf(a.s))}〜${fmt(dateOf(a.e))}（${CATNAME[a.cat]}）</title></rect>`;});
   h+=`<line id="gNow" x1="${x(0)}" x2="${x(0)}" y1="22" y2="${H-6}" stroke="var(--fg)" stroke-width="1.5"/>`;
-  svg.innerHTML=h;svg.querySelectorAll('.gb').forEach(r=>r.addEventListener('click',()=>{setDay(+r.dataset.s+1);}));
-  svg.addEventListener('click',e=>{if(e.target.classList.contains('gb'))return;const pt=svg.createSVGPoint();pt.x=e.clientX;pt.y=e.clientY;const p=pt.matrixTransform(svg.getScreenCTM().inverse());if(p.x>=L&&p.x<=R)setDay(Math.round((p.x-L)/(R-L)*NDAYS));});
-  svg._x=x;
+  svg.innerHTML=h;svg._x=x;
 }
-drawGantt();
+$('gantt').addEventListener('click',e=>{const svg=$('gantt');if(e.target.classList.contains('gb')){setDay(+e.target.dataset.s+1);return;}const pt=svg.createSVGPoint();pt.x=e.clientX;pt.y=e.clientY;const p=pt.matrixTransform(svg.getScreenCTM().inverse());if(p.x>=250&&p.x<=990)setDay(Math.round((p.x-250)/740*NDAYS));});
 
 function countVisible(arr,act,day,key='kIn'){return arr.filter(b=>prog(act,day)>=b[key]).length;}
 const ISSUES=[
  {id:'pad',t:'クレーン足場が、スカラブロック上段・波返と重なる',
   why:'仮設工平面図（参考図）の50tラフターの足場は SP-19.4〜-33、波返の前面から陸側2.6m〜海側7.4m。SP-19.4〜-26.5（約7m）では、スカラブロックの上の段と波返の位置にかかります。足場を置いたままでは、そこが施工できません。',
   fix:[
-   ['案1 段取りを分ける（足場はそのまま）','足場から届く作業（撤去・ホロースケヤー・足場にかからないスカラ・消波）を先に終え、クレーン搬出 → 足場撤去 → 波返の背後（SP-23付近の陸側）にクレーンを据え直し、残りのスカラ上段と波返を施工。残りのブロックまでの作業半径は最大約14mなので、25t級でも届く見込みです。据え直しの分、工程が数日のびます。','確認：性能表（R=14mで約2.4t）、陸側の据付地盤と用地、工程'],
-   ['案2 最初から陸側に据える（盛土の足場をやめる）','波返の背後すぐ（前面から約4.5m）に、SP-12.5付近とSP-22付近の2か所で据え替えると、一番遠い消波ブロックまで最大約22m。1か所だけだと約23m、もっと陸側だと25m前後になり、50tの吊り条件（R=22mで2t）を超えるので70t級が必要です。盛土足場（約68m³）と大型土のうは不要になります。','確認：アウトリガが波返背後の埋戻し範囲にかかるので、据える時期と敷鉄板の養生。機種を上げる場合の費用'],
+   ['案1（＝案A） 段取りを分ける（足場はそのまま）','足場から届く作業（撤去・ホロースケヤー・足場にかからないスカラ・消波）を先に終え、クレーン搬出 → 足場撤去 → 波返の背後（SP-23付近の陸側）にクレーンを据え直し、残りのスカラ上段と波返を施工。残りのブロックまでの作業半径は最大約14mなので、25t級でも届く見込みです。据え直しの分、工程が数日のびます。','確認：性能表（R=14mで約2.4t）、陸側の据付地盤と用地、工程'],
+   ['案2（＝案B） 陸側に70t級を1回据える（盛土の足場をやめる）','波返の前面から約8m陸側、SP-17付近に70t級を据えると、一番遠い吊り（撤去する既設消波ブロック）まで約26m。盛土足場（約68m³）と大型土のうが要らず、足場との重なりもなくなります。50tのまま陸側に据えるなら、前面から約4.5mの位置でSP-12.5付近とSP-22付近の2回据え替えにすると最大約22mに収まりますが、アウトリガが波返背後の埋戻し範囲にかかります。','確認：70t級の性能表、陸側の用地と地盤、回送路'],
    ['案3 監督員と協議する','仮設工平面図は参考図なので、受注者の計画で変えられる可能性があります。変更後の仮設計画を施工計画書に載せ、指定仮設かどうか、変更で費用の扱いが変わるかを確認します。','確認：特記仕様書の仮設の扱い']]},
  {id:'demob',t:'仮設撤去に使える日がほとんどない',
   why:'消波工が3/20まで、工期末が3/23なので、仮設撤去は3/22・3/23の2日だけ。そこでクレーン搬出、敷鉄板46枚、足場盛土、工事用道路、製作ヤードの原形復旧をすべて行うことになります。',
@@ -639,6 +717,12 @@ const ISSUES=[
    ['案1 ヤードを早く空ける','ジュゴンブロック新材65個を、製作・強度確認が済みしだい現場の仮置場へ運び、製作ヤードの雪寒仮囲いの撤去と原形復旧を3月上旬に済ませる。','確認：現場の仮置場の広さ（段積みしない）'],
    ['案2 道路の撤去を前倒し','消波工の最後の数日は資材の搬入が無いので、国道側から工事用道路の敷鉄板を回収しはじめ、最後はクレーン搬出と足場撤去だけにする。','確認：クレーン搬出の通路を残す順番'],
    ['案3 消波工を詰める','有材71個の再据付を、表法被覆工と並べて（2月下旬から）始める。クレーン1台なので1日の据付個数と潮待ちを見て、日数を決め直す。','確認：1日あたりの据付個数の実績、天候の予備日']]},
+ {id:'overrun',t:'工期末（3/23）を超える',
+  why:'案Aでは、足場の撤去・25t級の据え直し・足場下のスカラ上段と波返（寒中養生）を消波工のあとに行うので、完了が4月初めになります。消波工も3/12までに詰める前提です。',
+  fix:[
+   ['足場下の波返を先に打てる形にする','足場の陸側の端を2.6m→波返の背後まで下げられれば、波返だけは足場があるうちに施工できます。','確認：足場の幅とアウトリガ（8.4m）の納まり'],
+   ['工期の協議','工期はフレックス工期制。足場の位置が設計どおりでは施工できないことを根拠に、監督員と工期・仮設の扱いを協議します。','確認：特記仕様書の工期・仮設の条件'],
+   ['案Bと比べる','陸側に70t級を据える案Bなら、工程は今の計画のまま工期内に収まります。','確認：70t級の手配と費用']]},
  {id:'weight',t:'スカラブロック標準タイプは約2.36t（2tを超える）',
   why:'ブロック詳細図の体積1.027m³×2.30t/m³ ＝ 約2.36t。仮設工平面図の吊り条件「R=22mで2t」より重く、吊具の重さも加わります。',
   fix:[
@@ -649,11 +733,72 @@ function renderIssues(on){
   const box=$('issues');if(!box)return;
   const n=ISSUES.filter(i=>on[i.id]).length,sum=$('issueSum');
   sum.hidden=!n;if(n)sum.innerHTML=`<b>注意：この日に関係する点が${n}件</b><br>${ISSUES.filter(i=>on[i.id]).map(i=>'・'+i.t).join('<br>')}<br><a href="#issuesCard" style="color:inherit">改善案を見る ↓</a>`;
-  box.innerHTML=ISSUES.map(i=>`<details class="iss${on[i.id]?' on':''}"${on[i.id]?' open':''}><summary>${on[i.id]?'<span class="pill">この日に関係</span>':''}${i.t}</summary><p>${i.why}</p><ol>${i.fix.map(f=>`<li><b>${f[0]}</b><br>${f[1]}<span class="chk">${f[2]}</span></li>`).join('')}</ol></details>`).join('');
+  const btn=t=>{const m=t.match(/＝案([AB])|案([AB])と比べる/);const k=m&&(m[1]||m[2]);return k&&SC.key!==k?` <button class="btn" data-sc="${k}">案${k}を3Dで見る</button>`:'';};
+  box.innerHTML=ISSUES.filter(i=>i.id!=='overrun'||on.overrun).map(i=>`<details class="iss${on[i.id]?' on':''}"${on[i.id]?' open':''}><summary>${on[i.id]?'<span class="pill">この日に関係</span>':''}${i.t}</summary><p>${i.why}</p><ol>${i.fix.map(f=>`<li><b>${f[0]}</b>${btn(f[0])}<br>${f[1]}<span class="chk">${f[2]}</span></li>`).join('')}</ol></details>`).join('');
 }
 let craneTarget=null,craneInit=false,craneState=null,ringR=0;
-function craneDepartDay(){for(let d=ACT.kasetsuTekkyo.s;d<=NDAYS;d++){if(!isOff(dateOf(d)))return d;}return NDAYS;}
-function craneArriveDay(){for(let d=ACT.tekkyo.s;d<=NDAYS;d++){if(!isOff(dateOf(d))&&prog('kasetsu',d)>=0.38)return d;}return ACT.tekkyo.s;}const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let curCraneType=null;
+const WORK_ACTS=['tekkyo','kiso','hifuku','namikaeshi','shoha'];
+function firstWork(from,cond){for(let d=Math.max(0,from);d<=NDAYS;d++){if(!isOff(dateOf(d))&&(!cond||cond(d)))return d;}return NDAYS;}
+function craneList(){
+  const arr50=firstWork(ACT.tekkyo.s,d=>prog('kasetsu',d)>=0.38);
+  if(SC.key==='A')return [
+    {type:'50t',pos:POS.c50,arrive:arr50,depart:firstWork(ACT.padTekkyo.s),acts:WORK_ACTS},
+    {type:'25t',pos:POS.c25,arrive:firstWork(ACT.hifuku2.s),depart:firstWork(ACT.kasetsuTekkyo.s),acts:['hifuku2','namikaeshi2']}];
+  if(SC.key==='B')return [{type:'70t',pos:POS.c70,arrive:firstWork(ACT.tekkyo.s,d=>prog('kasetsu',d)>=0.99),depart:firstWork(ACT.kasetsuTekkyo.s),acts:WORK_ACTS}];
+  return [{type:'50t',pos:POS.c50,arrive:arr50,depart:firstWork(ACT.kasetsuTekkyo.s),acts:WORK_ACTS}];
+}
+let CRANES=[];
+const craneAt=day=>CRANES.find(c=>day>=c.arrive&&day<=c.depart)||null;
+const craneForAct=act=>CRANES.find(c=>c.acts.includes(act))||CRANES[0];
+// 案に合わせて、足場にかかる部材の工程を振り分ける（案Aは足場撤去のあとへ）
+function assignOrder(){
+  const split=!!SC.split;
+  contParts.forEach(cp=>{if(cp.old)return;
+    const off=cp.segs.filter(g=>!(split&&g.onPad)),on=cp.segs.filter(g=>split&&g.onPad);
+    off.forEach((g,i)=>{g.act=g.act0;g.k=g.k0+(g.k1-g.k0)*(i+1)/off.length;});
+    on.forEach((g,i)=>{g.act=g.act0+'2';g.k=g.k0+(g.k1-g.k0)*(i+1)/on.length;});});
+  const off=blocks.scara.filter(b=>!(split&&b.onPad)),on=blocks.scara.filter(b=>split&&b.onPad);
+  off.forEach((b,i)=>{b.act='hifuku';b.kIn=0.35+0.65*(i+1)/off.length;});
+  on.forEach((b,i)=>{b.act='hifuku2';b.kIn=0.35+0.65*(i+1)/on.length;});
+}
+function applyScenario(key,silent){
+  SC=SCN[key];ACTS=buildActs(key);ACT=Object.fromEntries(ACTS.map(a=>[a.id,a]));
+  assignOrder();CRANES=craneList();
+  if(silent)return;
+  curCraneType=null;lastExc=-1;
+  document.querySelectorAll('.scbtn').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.sc===key)));
+  drawGantt();renderCompare();update(+daySl.value);
+}
+// 案ごとの比較（日付によらない値）
+function metrics(key){
+  const prev=SC.key;applyScenario(key,true);
+  const lifts=[...blocks.oldShoha.map(b=>[b,'tekkyo']),...blocks.oldHollow.map(b=>[b,'tekkyo']),...blocks.hollow.map(b=>[b,'kiso']),...blocks.scara.map(b=>[b,b.act]),...blocks.jugonOld.map(b=>[b,'shoha']),...blocks.jugonNew.map(b=>[b,'shoha'])];
+  let maxR=0,maxNm='',maxHeavy=0;
+  lifts.forEach(([b,a])=>{if(SC.pad&&!SC.split&&b.onPad)return;const c=craneForAct(a);const R=Math.hypot(b.s-c.pos.s,b.d-c.pos.d);if(R>maxR){maxR=R;maxNm=b.nm;}if(b.ton>2&&R>maxHeavy)maxHeavy=R;});
+  const end=Math.max(...ACTS.map(a=>a.e));
+  const kt=ACT.kasetsuTekkyo,ktDays=workCum[kt.e]-(kt.s>0?workCum[kt.s-1]:0);
+  const res={maxR,maxNm,maxHeavy,end,ktDays,onPad:(SC.pad&&!SC.split)?blocks.scara.filter(b=>b.onPad).length:0,cranes:CRANES.map(c=>c.type)};
+  applyScenario(prev,true);return res;
+}
+let METRICS=null;
+function renderCompare(){
+  if(!METRICS)METRICS=Object.fromEntries(Object.keys(SCN).map(k=>[k,metrics(k)]));
+  const K=Object.keys(SCN),m=METRICS;
+  const over=e=>e>KOKI?`<b style="color:var(--warn-fg)">${md(e)}（工期末を${e-KOKI}日超える）</b>`:`${md(e)}（工期内）`;
+  const rows=[
+    ['クレーンの据え方',{P0:'50t×1（盛土足場の上、SP-24付近）',A:'50t（足場の上）→ 足場撤去 → 25t級（陸側、SP-23付近）',B:'70t級×1（陸側の敷鉄板の上、SP-17付近）'}],
+    ['盛土足場・大型土のう',{P0:'あり（約68m³）',A:'あり（3/15〜16に撤去）',B:'なし'}],
+    ['足場と重なるスカラ・波返',Object.fromEntries(K.map(k=>[k,m[k].onPad?`<b style="color:var(--warn-fg)">スカラ${m[k].onPad}個・波返 約7m（足場がある間は施工できない）</b>`:(k==='A'?'なし（足場を撤去してから施工）':'なし')]))],
+    ['一番遠い吊り',Object.fromEntries(K.map(k=>[k,`R=${m[k].maxR.toFixed(1)}m（${m[k].maxNm}）`]))],
+    ['2.36tのスカラの最大半径',Object.fromEntries(K.map(k=>[k,`R=${m[k].maxHeavy.toFixed(1)}m`]))],
+    ['工事の完了（工期末 3/23）',Object.fromEntries(K.map(k=>[k,over(m[k].end)]))],
+    ['仮設撤去に使える日',Object.fromEntries(K.map(k=>[k,`${m[k].ktDays}日`+(k==='B'?'（足場の撤去なし）':'')]))],
+    ['費用の向き',{P0:'基準',A:'25t級の回送・据付が増える。工期がのびる分の経費',B:'70t級の損料が上がる。盛土足場・大型土のう・その撤去が要らない'}],
+    ['確認すること',{P0:'足場の位置（施工できない部分が残る）',A:'工期延長の協議、陸側の据付地盤と用地',B:'70t級の性能表（R≈26mで1.84t、R≈18mで2.36t）、陸側の用地と地盤、回送路'}],
+  ];
+  $('cmpTbl').innerHTML=`<thead><tr><th></th>${K.map(k=>`<th class="${k===SC.key?'sel':''}"><button class="btn${k===SC.key?' primary':''}" data-sc="${k}">${SCN[k].label}</button></th>`).join('')}</tr></thead><tbody>${rows.map(([t,v])=>`<tr><th>${t}</th>${K.map(k=>`<td class="${k===SC.key?'sel':''}">${v[k]}</td>`).join('')}</tr>`).join('')}</tbody>`;
+}const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
 function update(day){
   const d=dateOf(day);
   $('dDate').textContent=fmt(d)+(isOff(d)?' 休':'');
@@ -669,46 +814,59 @@ function update(day){
     ['スカラブロック 製作',countVisible(blocks.scara,'seisaku',day,'kMade'),90],
     ['ジュゴンブロック 製作',countVisible(blocks.jugonNew,'seisaku',day,'kMade'),65],
     ['ホロースケヤー 再据付',countVisible(blocks.hollow,'kiso',day),72],
-    ['スカラブロック 据付',countVisible(blocks.scara,'hifuku',day),90],
+    ['スカラブロック 据付',blocks.scara.filter(b=>prog(b.act,day)>=b.kIn).length,90],
     ['消波 有材 再据付',countVisible(blocks.jugonOld,'shoha',day),71],
     ['消波 新材 据付',countVisible(blocks.jugonNew,'shoha',day),65],
   ];
   $('counts').innerHTML=c.map(([t,n,N])=>`<span>${t}</span><span class="num">${n} / ${N}</span>`).join('');
   // クレーン
-  const cs=craneShow(day);craneG.visible=hookG.visible=ropes.visible=cs;slings.visible=false;
+  const ce=craneAt(day);
+  if(ce&&curCraneType!==ce.type+ce.pos.s)setCrane(ce);
+  const cs=!!ce;craneG.visible=hookG.visible=ropes.visible=cs;slings.visible=false;
+  const tName=ce?CRANE_T[ce.type].name:'';
   if(cs){
-    const lift=[['tekkyo',blocks.oldShoha.map(b=>({b,k:b.kOut}))],['tekkyo',blocks.oldHollow.map(b=>({b,k:b.kOut}))],['kiso',blocks.hollow.map(b=>({b,k:b.kIn}))],['hifuku',blocks.scara.map(b=>({b,k:b.kIn}))],['shoha',blocks.jugonOld.concat(blocks.jugonNew).map(b=>({b,k:b.kIn}))]];
+    const inAct=a=>ce.acts.includes(a)&&ACT[a]&&day>=ACT[a].s&&day<=ACT[a].e;
+    const place=[...blocks.hollow,...blocks.scara,...blocks.jugonOld,...blocks.jugonNew];
     let tgt=null,best=-1;
-    lift.forEach(([a,l])=>{if(a==='tekkyo')return;const p=prog(a,day);if(day<ACT[a].s||day>ACT[a].e)return;l.forEach(({b,k})=>{if(k<=p+1e-9&&k>best){best=k;tgt=b;}});});
+    place.forEach(b=>{if(!inAct(b.act))return;const p=prog(b.act,day);if(b.kIn<=p+1e-9&&b.kIn>best){best=b.kIn;tgt=b;}});
     // 撤去中は、次に吊り上げる（まだ残っている）ブロックに掛ける
-    if(!tgt&&day>=ACT.tekkyo.s&&day<=ACT.tekkyo.e){const p=prog('tekkyo',day);let nk=2;lift.filter(x=>x[0]==='tekkyo').forEach(([a,l])=>l.forEach(({b,k})=>{if(k>p&&k<nk){nk=k;tgt=b;}}));}
-    if(ACT.namikaeshi.s<=day&&day<=ACT.namikaeshi.e&&prog('namikaeshi',day)>0.45&&!tgt)tgt={s:18,d:0,z:4.2};
+    if(!tgt&&inAct('tekkyo')){const p=prog('tekkyo',day);let nk=2;[...blocks.oldShoha,...blocks.oldHollow].forEach(b=>{if(b.kOut>p&&b.kOut<nk){nk=b.kOut;tgt=b;}});}
+    if(!tgt)for(const a of ['namikaeshi','namikaeshi2'])if(inAct(a)&&prog(a,day)>0.45){tgt={s:a==='namikaeshi2'?23:(SC.split?15:18),d:0,z:4.2};break;}
     const off=isOff(dateOf(day));
-    const arrive=craneArriveDay();
+    const lastWork=Math.max(...ce.acts.filter(a=>ACT[a]).map(a=>ACT[a].e));
     let st;
-    if(day===craneDepartDay()){st={k:'setup',t:'搬出',d:'ブームを格納してアウトリガを納め、工事用道路から搬出します。そのあと足場の敷鉄板・足場・工事用道路の順に撤去します。'};tgt=null;}
-    else if(day===arrive){st={k:'setup',t:'搬入・据付',d:'工事用道路（敷鉄板）を通って足場へ入り、敷鉄板の上でアウトリガを張り出して据え付けます。'};tgt=null;}
+    if(day===ce.depart){st={k:'setup',t:'搬出',d:`ブームを格納してアウトリガを納め、${tName}を搬出します。`+(ce.type==='50t'&&SC.pad?'そのあと足場の敷鉄板・足場を撤去します。':'')};tgt=null;}
+    else if(day===ce.arrive){st={k:'setup',t:'搬入・据付',d:ce.type==='50t'?'工事用道路（敷鉄板）を通って足場へ入り、敷鉄板の上でアウトリガを張り出して据え付けます。':ce.type==='25t'?'足場を撤去したあと、波返の背後（陸側）に敷鉄板を敷いて据え付けます。':'盛土の足場は作らず、陸側（波返前面から約8m）の敷鉄板の上にアウトリガを張り出して据え付けます。'};tgt=null;}
     else if(off){st={k:'rest',t:'休止（休日）',d:'ブームを格納し、フックを固定。アウトリガは張り出したまま。'};tgt=null;}
-    else if(day>ACT.shoha.e){st={k:'rest',t:'搬出待ち',d:'消波工が終わりました。仮設撤去の初日に搬出します。'};tgt=null;}
-    else if(!tgt){st={k:'rest',t:'待機',d:'この日はクレーンで吊る作業がありません（床掘など）。ブームを格納して待機。'};}
+    else if(day>lastWork){st={k:'rest',t:'搬出待ち',d:'このクレーンで吊る作業は終わりました。'+md(ce.depart)+' に搬出します。'};tgt=null;}
+    else if(!tgt){const nk=['namikaeshi','namikaeshi2'].find(a=>inAct(a));st={k:'rest',t:'待機',d:nk?'波返の基礎・型枠・寒中養生の間はクレーンを使いません。ブームを格納して待機（打設の日に生コンバケットで使用）。':'この日はクレーンで吊る作業がありません（床掘など）。ブームを格納して待機。'};}
     else{const R=radiusFromCrane(tgt.s,tgt.d),ton=tgt.ton||2;
-      const onPad=tgt.s>19.4&&tgt.s<33&&tgt.d>-2.6&&tgt.d<7.4;
-      const ok=onPad?false:ton<=1.0?R<=24:ton<=2.0?R<=22:null;
-      const nm=tgt.nm||'生コンクリート（バケット）';
-      st={k:'work',t:'作業中',d:tgt.nm?`${nm}　約${ton}t　作業半径 R=${R.toFixed(1)}m`:`波返しの生コンクリート打設（バケット）　作業半径 R=${R.toFixed(1)}m`,j:onPad?'クレーンの足場と重なる位置のブロックです。足場がある間は据えられないので、足場の範囲と撤去の時期を確認':tgt.nm?(ok===true?'仮設工平面図の吊り条件（R=22m 2t／R=24m 1t）の範囲内':ok===false?'仮設工平面図の吊り条件を超えます。性能表で確認':'2tを超える吊荷です。性能表で定格荷重を確認'):'R=14m 生コンバケットの範囲',ok:tgt.nm?ok:true,R};}
+      const onPad=padShow(day)&&inPad(tgt.s,tgt.d)&&!!tgt.nm;
+      let ok=null,j;
+      if(onPad){ok=false;j='クレーンの足場と重なる位置のブロックです。足場がある間は据えられないので、足場の範囲と撤去の時期を確認';}
+      else if(!tgt.nm){ok=true;j=ce.type==='50t'?'R=14m 生コンバケットの範囲':`${ce.type}級：生コンバケットの重さで性能表を確認`;}
+      else if(ce.type==='50t'){ok=ton<=1.0?R<=24:ton<=2.0?R<=22:null;j=ok===true?'仮設工平面図の吊り条件（R=22m 2t／R=24m 1t）の範囲内':ok===false?'仮設工平面図の吊り条件を超えます。性能表で確認':'2tを超える吊荷です。性能表で定格荷重を確認';}
+      else j=`${ce.type}級：性能表で R=${R.toFixed(1)}m・約${ton}t を確認`;
+      st={k:'work',t:'作業中',d:tgt.nm?`${tgt.nm}　約${ton}t　作業半径 R=${R.toFixed(1)}m`:`波返しの生コンクリート打設（バケット）　作業半径 R=${R.toFixed(1)}m`,j,ok,R};}
+    st.t=`${tName}：${st.t}`;
     craneState=st;
     craneGoal(tgt);craneTarget=tgt;setOutrigger(st.k==='setup'?0.55:1);
     if(!craneInit){cranePose(true);craneInit=true;}
   } else {
-    craneState={k:'none',t:day<craneArriveDay()?'未搬入':'搬出済み',d:day<craneArriveDay()?`${fmt(dateOf(craneArriveDay()))} に搬入・据付の予定（足場と工事用道路ができてから）。`:'仮設撤去の初日に搬出しました。'};
+    const next=CRANES.find(c=>c.arrive>day);
+    craneState=day<CRANES[0].arrive?{k:'none',t:'未搬入',d:`${md(CRANES[0].arrive)} に${CRANE_T[CRANES[0].type].name}を搬入・据付の予定（工事用道路と据付位置ができてから）。`}
+      :next?{k:'none',t:'据え直し中',d:`50tを搬出して足場を撤去しています。${md(next.arrive)} に${CRANE_T[next.type].name}を陸側に据え付けます。`}
+      :{k:'none',t:'搬出済み',d:'クレーンは搬出しました。'};
   }
   {const st=craneState;const col=st.k==='work'?(st.ok===false?'var(--warn-fg)':'var(--yard)'):st.k==='none'?'var(--muted)':'var(--temp)';
    $('craneBox').innerHTML=`<div style="display:flex;gap:8px;align-items:center"><i class="sw" style="background:${col};width:12px;height:12px;border-radius:6px"></i><b>${st.t}</b></div><div style="margin-top:4px">${st.d}</div>${st.j?`<div class="sub" style="margin-top:2px">${st.j}</div>`:''}`;
    ringR=st.k==='work'?st.R:0;}
   // 干渉の注意
-  const padOn=between('kasetsu',0.3,'kasetsuTekkyo',0.75)(day);
-  const clash=padOn&&(blocks.scara.some(b=>b.s>19.4&&b.d<7.4&&prog('hifuku',day)>=b.kIn)||prog('namikaeshi',day)>0);
-  renderIssues({pad:clash,demob:day>=ACT.namikaeshi.s,weight:!!(craneState&&craneState.k==='work'&&craneTarget&&craneTarget.ton>2)});
+  const clash=padShow(day)&&(blocks.scara.some(b=>b.onPad&&prog(b.act,day)>=b.kIn)||contParts.some(cp=>!cp.old&&cp.key!=='ripSlope'&&cp.segs.some(g=>g.onPad&&g.show(day))));
+  const end=Math.max(...ACTS.map(a=>a.e));
+  renderIssues({pad:clash,demob:SC.key!=='A'&&day>=ACT.namikaeshi.s,overrun:end>KOKI&&day>=ACT.shoha.s,weight:!!(craneState&&craneState.k==='work'&&craneTarget&&craneTarget.ton>2)});
+  ghostG.visible=$('cmp').checked&&SC.key!=='P0';
+  $('dDate').textContent=fmt(d)+(isOff(d)?' 休':'')+(day>KOKI?' 工期後':'');
   // 工程表の今日線
   drawRing();
   const g=$('gNow');if(g){const x=$('gantt')._x(day);g.setAttribute('x1',x);g.setAttribute('x2',x);}
@@ -732,10 +890,11 @@ cv.addEventListener('pointerup',e=>{if(!downAt||Math.hypot(e.clientX-downAt[0],e
   const info=hits.length?hits[0].object.userData.info:null;showInfo(info,hits[0]);});
 function showInfo(info,hit){
   if(!info){$('info').textContent='部材をクリックすると、名称・仕様・工程・出典図面を表示します。';return;}
-  const a=info.act?ACT[info.act]:null;let h=`<b>${info.n}</b><dl>`;
+  const actId=info.seg?info.seg.act:info.bref?info.bref.act:info.act;
+  const a=actId?ACT[actId]:null;let h=`<b>${info.n}</b><dl>`;
   if(info.spec)h+=`<dt>仕様</dt><dd>${info.spec}</dd>`;
   if(a)h+=`<dt>工程</dt><dd>${a.name}<br><span class="num">${fmt(dateOf(a.s))}〜${fmt(dateOf(a.e))}</span></dd>`;
-  if(info.R)h+=`<dt>作業半径</dt><dd><span class="num">R=${info.R.toFixed(1)}m</span>（50tラフター旋回中心から。吊荷 約${info.ton}t ＋吊具）</dd>`;
+  if(info.bref&&info.bref.ton){const c=craneForAct(info.bref.act);const R=Math.hypot(info.bref.s-c.pos.s,info.bref.d-c.pos.d);h+=`<dt>作業半径</dt><dd><span class="num">R=${R.toFixed(1)}m</span>（${CRANE_T[c.type].name}の旋回中心から。吊荷 約${info.bref.ton}t ＋吊具）</dd>`;}
   if(hit){const p=hit.point;h+=`<dt>位置</dt><dd class="num">SP${(-p.x).toFixed(1)}　海側${p.z.toFixed(1)}m　${p.y>=0?'+':''}${p.y.toFixed(2)}</dd>`;}
   h+=`<dt>出典</dt><dd>${info.src}</dd></dl>`;$('info').innerHTML=h;}
 
@@ -745,6 +904,10 @@ const V={crane:()=>view([crane.s+16,crane.z+9,crane.d+20],[crane.s-2,crane.z+3,c
   sec:()=>{if(!secOn.checked){secOn.checked=true;applySec();}const s=+secS.value;view([s+34,3.5,7],[s,2,7]);},yard:()=>view([YARD.s-2,22,YARD.d+26],[YARD.s+14,1,YARD.d-6])};
 $('vAll').onclick=V.all;$('vSea').onclick=V.sea;$('vTop').onclick=V.top;$('vSec').onclick=V.sec;$('vYard').onclick=V.yard;$('vCrane').onclick=V.crane;
 V.all();
+applyScenario('P0',true);
+document.addEventListener('click',e=>{const b=e.target.closest('[data-sc]');if(b){applyScenario(b.dataset.sc);if(b.closest('#issues')||b.closest('#cmpTbl'))document.getElementById('viewer').scrollIntoView({behavior:'smooth',block:'start'});}});
+$('cmp').addEventListener('change',()=>{drawGantt();update(+daySl.value);});
+drawGantt();renderCompare();
 
 // 標高ラベル（断面表示時）
 const TAGS=[[-0.2,4.2,'+4.20 波返天端'],[13.8,3.4,'+3.40 消波天端'],[11.2,1.6,'+1.60'],[12,-0.1,'−0.10 捨石底'],[-0.5,3.0,'+3.00']];
