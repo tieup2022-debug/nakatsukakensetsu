@@ -100,6 +100,7 @@ select{font:inherit;font-size:12.5px;background:var(--panel);color:var(--fg);bor
 
   <aside>
     <div class="card now"><h2>この日の作業</h2><ul id="nowList"></ul></div>
+    <div class="card"><h2>クレーンの設置状況</h2><div id="craneBox" style="font-size:12.5px"></div></div>
     <div class="card"><h2>据付・撤去の累計</h2><div class="cnt" id="counts"></div></div>
     <div id="warnBox" class="warn" hidden></div>
     <div class="card"><h2>部材の情報</h2><div id="info">部材をクリックすると、名称・仕様・工程・出典図面を表示します。</div></div>
@@ -136,7 +137,7 @@ select{font:inherit;font-size:12.5px;background:var(--panel);color:var(--fg);bor
       <li>設計図は2次元（PDF）のみのため、標準断面図（SP-20.00）・ブロック平面図・ブロック撤去平面図・仮設工平面図・ブロック詳細図から組み立てた<b>概略モデル</b>です。断面はSP-7.5〜-29.8で同じ形として延ばしています。</li>
       <li>工程は施工計画書の計画工程表（上・中・下旬）を日付に直し、土日と年末年始（12/29〜1/3）を除いた稼働日で、各作業の中を一定の速さで進めています。日々の順番（どの測点から据えるか等）は仮定です。</li>
       <li><b>推定で補ったもの</b>：既設地盤・海底面の形、撤去前の既設ブロックの並び、撤去ブロック仮置場の位置、製作ヤードの位置（実際は木古内町字大平の借地。図では現場の横に模式で表示）、クレーン足場の高さ。</li>
-      <li>クレーンは仮設工平面図の50tラフター（SP-24付近）。部材をクリックすると、旋回中心からの作業半径を表示します。定格荷重の照合は性能表で確認してください。</li>
+      <li>クレーンは仮設工平面図の50tラフター（SP-24付近）。工事用道路と足場ができてから撤去工の日に搬入・据付し、消波工のあとの仮設撤去の初日に搬出します。休日と吊り作業の無い日はブームを格納します。仮設撤去は計画書の工程表（3月上旬から）より後ろに寄せています。部材をクリックすると、旋回中心からの作業半径を表示します。定格荷重の照合は性能表で確認してください。</li>
       <li>表示していないもの：鉄筋・吊鉄筋、汚濁防止、水叩きの目地、ブロックの細かい形（箱形・多面体で代用）。</li>
     </ul></details>
   </div>
@@ -175,9 +176,12 @@ const ACTS=[
  {id:'namikaeshi',name:'波返工（基礎材・型枠・コンクリート）',t:[8,9],cat:'cure'},
  {id:'shoha',name:'消波工（有材71個・新材65個 据付）',t:[8,10],cat:'land'},
  {id:'umemodoshi',name:'海岸土工（埋戻・盛土）・水叩き',t:[9,9],cat:'land'},
- {id:'kataduke',name:'仮設撤去・ヤード原形復旧・出来形測定',t:[9,11],cat:'common'},
+ {id:'kasetsuTekkyo',name:'仮設撤去（クレーン搬出・足場・敷鉄板・工事用道路）・ヤード原形復旧',t:[10,11],cat:'temp'},
+ {id:'kataduke',name:'出来形測定・後片付け',t:[9,11],cat:'common'},
 ];
 ACTS.forEach(a=>{ a.s=dayIdx(Math.max(thirdStart(a.t[0]),D0)); a.e=dayIdx(Math.min(thirdEnd(a.t[1]),D1)); });
+// 仮設撤去は消波工（クレーン作業）が終わった翌日から
+{const kt=ACTS.find(a=>a.id==='kasetsuTekkyo'),sh=ACTS.find(a=>a.id==='shoha');kt.s=Math.min(NDAYS,sh.e+1);kt.e=NDAYS;}
 const ACT=Object.fromEntries(ACTS.map(a=>[a.id,a]));
 function prog(id,day){const a=ACT[id];const before=a.s>0?workCum[a.s-1]:0;const tot=workCum[a.e]-before;if(tot<=0)return day>=a.e?1:0;return Math.max(0,Math.min(1,(workCum[day]-before)/tot));}
 const PLAN=[[0,0],[dayIdx(new Date(2026,11,31)),8],[dayIdx(new Date(2027,0,31)),35],[dayIdx(new Date(2027,1,28)),80],[NDAYS,100]];
@@ -377,6 +381,13 @@ oldPos.forEach((b,i)=>{b.kOut=0.45*(i+1)/71;const m=jugonMesh(M.old,b);reg(m,gro
   });
 }
 
+// 吊荷の名前と重さ（t）。スカラ標準は 1.027m³×2.30t/m³
+blocks.scara.forEach(b=>{b.ton=b.r===0?1.35:b.r===7?1.08:2.36;b.nm='スカラブロック2t '+b.type;});
+blocks.hollow.forEach(b=>{b.ton=1.02;b.nm='ホロースケヤー1t（再据付）';});
+blocks.jugonOld.forEach(b=>{b.ton=1.84;b.nm='ジュゴンブロック2t型（有材）';});
+blocks.jugonNew.forEach(b=>{b.ton=1.84;b.nm='ジュゴンブロック2t型（新材）';});
+blocks.oldShoha.forEach(b=>{b.ton=1.84;b.nm='既設消波ブロック（撤去）';});
+blocks.oldHollow.forEach(b=>{b.ton=1.02;b.nm='既設ホロースケヤー（撤去）';});
 // ---------- 地盤（床掘で下がる） ----------
 const GS0=-14,GS1=92,GD0=-58,GD1=46,NS=212,ND=208;
 const gGeo=new THREE.BufferGeometry();
@@ -406,20 +417,22 @@ const water=new THREE.Mesh(new THREE.PlaneGeometry(GS1-GS0,70),M.water);water.ro
 const padPoly=[[-2.6,4.4],[7.4,4.4],[7.4,1.95],[0,3.1],[-2.6,4.4]];
 {
   const pad=extrude([[-2.6,4.4],[7.4,4.4],[7.4,1.95],[0,3.0]],19.4,33,M.bag);
-  reg(pad,groups.temp,{n:'クレーン足場（盛土・大型土のう）',spec:'仮設工平面図の位置。高さ +4.4 は推定',act:'kasetsu',src:SRC.kasetsu},between('kasetsu',0.4,'kataduke',0.45));
+  reg(pad,groups.temp,{n:'クレーン足場（盛土・大型土のう）',spec:'仮設工平面図の位置。高さ +4.4 は推定',act:'kasetsu',src:SRC.kasetsu},between('kasetsu',0.3,'kasetsuTekkyo',0.75));
   const pl=boxMesh(13.6,0.06,10,M.plate);pl.position.set(26.2,4.43,2.4);
-  reg(pl,groups.temp,{n:'敷鉄板（重機用）12枚',spec:'22×1524×6096　1.604t/枚',act:'kasetsu',src:SRC.kasetsu},between('kasetsu',0.5,'kataduke',0.4));
+  reg(pl,groups.temp,{n:'敷鉄板（重機用）12枚',spec:'22×1524×6096　1.604t/枚',act:'kasetsu',src:SRC.kasetsu},between('kasetsu',0.38,'kasetsuTekkyo',0.55));
   // 工事用道路（敷鉄板34枚）
   const path=[[33,-0.9],[37.8,-1.7],[44.8,-5.2],[50.9,-12.2],[54.3,-20.9],[55.2,-33.9],[54.3,-49.6]];
   for(let i=1;i<path.length;i++){const [s0,d0]=path[i-1],[s1,d1]=path[i];const L=Math.hypot(s1-s0,d1-d0);
     const m=boxMesh(L,0.06,3.05,M.plate);const sm=(s0+s1)/2,dm=(d0+d1)/2;m.position.set(sm,Math.max(gEx(dm),4.4)+0.03,dm);m.rotation.y=-Math.atan2(d1-d0,s1-s0);
-    reg(m,groups.temp,{n:'工事用道路（敷鉄板34枚）',spec:'国道228号から足場まで',act:'kasetsu',src:SRC.kasetsu},between('kasetsu',0.5+0.5*i/path.length,'kataduke',0.35));}
+    reg(m,groups.temp,{n:'工事用道路（敷鉄板34枚）',spec:'国道228号から足場まで',act:'kasetsu',src:SRC.kasetsu},between('kasetsu',0.25*i/path.length,'kasetsuTekkyo',0.95));}
 }
 // ---------- 50tラフタークレーン（下部の走行体・アウトリガ、上部の旋回体・運転室・カウンタウエイト、5段伸縮ブーム、フック） ----------
 Object.assign(M,{crBody:mat(0xf3f3ef),crYellow:mat(0xf0b91c),crDark:mat(0x2b2d30),crTire:mat(0x1a1a1a),crHub:mat(0xb8bcc0),crGlass:mat(0x6f9fbe,{transparent:true,opacity:0.75}),crRed:mat(0xc8352e),crSteel:mat(0x9aa0a6)});
 const cyl=(r1,r2,h,m,seg=24)=>new THREE.Mesh(new THREE.CylinderGeometry(r1,r2,h,seg),m);
 const craneG=new THREE.Group();craneG.position.set(crane.s,crane.z,crane.d);
 const CX=0.6; // 走行体の中心（旋回中心より少し前）
+const outr=[];
+function setOutrigger(ext){outr.forEach(o=>{if(o.beam){o.m.scale.z=(2.4+4.7*ext)/7.1;return;}const z=o.sg*(1.2+2.35*ext);o.m.position.z=z;o.m.position.y=ext>0.99?o.y:o.y+0.5;o.m.visible=!o.mat||ext>0.99;});}
 {
   // 車体
   const ch=boxMesh(11,0.9,2.3,M.crBody);ch.position.set(CX,1.35,0);craneG.add(ch);
@@ -433,10 +446,11 @@ const CX=0.6; // 走行体の中心（旋回中心より少し前）
     const f=boxMesh(1.9,0.18,2.66,M.crBody);f.position.set(x,1.55,0);craneG.add(f);});
   // アウトリガ（幅7.4mに張り出し）と敷板
   [CX-4.75,CX+4.75].forEach(x=>{
-    const bx=boxMesh(0.5,0.42,7.1,M.crYellow);bx.position.set(x,1.25,0);craneG.add(bx);
-    [-3.55,3.55].forEach(z=>{const j=cyl(0.16,0.16,1.15,M.crSteel,12);j.position.set(x,0.62,z);craneG.add(j);
-      const fl=cyl(0.38,0.38,0.08,M.crDark,16);fl.position.set(x,0.06,z);craneG.add(fl);
-      const mt=boxMesh(1.0,0.06,1.0,mat(0x8b6b3e),false);mt.position.set(x,0.03,z);craneG.add(mt);});
+    const bx=boxMesh(0.5,0.42,7.1,M.crYellow);bx.position.set(x,1.25,0);craneG.add(bx);outr.push({m:bx,beam:true});
+    [-1,1].forEach(sg=>{const j=cyl(0.16,0.16,1.15,M.crSteel,12);j.position.set(x,0.62,sg*3.55);craneG.add(j);
+      const fl=cyl(0.38,0.38,0.08,M.crDark,16);fl.position.set(x,0.06,sg*3.55);craneG.add(fl);
+      const mt=boxMesh(1.0,0.06,1.0,mat(0x8b6b3e),false);mt.position.set(x,0.03,sg*3.55);craneG.add(mt);
+      outr.push({m:j,sg,y:0.62},{m:fl,sg,y:0.06},{m:mt,sg,y:0.03,mat:true});});
   });
 }
 const upper=new THREE.Group();upper.position.set(0,1.85,0);craneG.add(upper);
@@ -473,6 +487,8 @@ const hk=new THREE.Mesh(new THREE.TorusGeometry(0.17,0.05,8,16,Math.PI*1.5),M.cr
 const wireMat=new THREE.LineBasicMaterial({color:0x222222});
 const ropes=new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(Array.from({length:8},()=>new THREE.Vector3())),wireMat);groups.temp.add(ropes);
 const slings=new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(Array.from({length:8},()=>new THREE.Vector3())),new THREE.LineBasicMaterial({color:0x2a5db0}));groups.temp.add(slings);
+const ringLine=new THREE.Line(new THREE.BufferGeometry().setFromPoints(Array.from({length:97},()=>new THREE.Vector3())),new THREE.LineDashedMaterial({color:0x1f5f8b,dashSize:0.8,gapSize:0.5}));groups.temp.add(ringLine);
+function drawRing(){ringLine.visible=ringR>0&&craneG.visible;if(!ringLine.visible)return;const ps=ringLine.geometry.attributes.position;for(let i=0;i<=96;i++){const a=i/96*Math.PI*2,x=crane.s+ringR*Math.cos(a),z=crane.d+ringR*Math.sin(a);ps.setXYZ(i,x,Math.max(gEx(z),0.31,z<8&&x>19&&x<33?4.45:0)+0.12,z);}ps.needsUpdate=true;ringLine.geometry.computeBoundingSphere();ringLine.computeLineDistances();}
 groups.temp.add(craneG);
 const craneInfo={n:'50tラフタークレーン',spec:'旋回中心 SP-24.2付近（仮設工平面図）。アウトリガ幅7.4m（余裕込8.4m）。R=22m 2t吊・R=24m 1t吊・R=14m 生コンバケット。形は一般的なラフタークレーンの模式',act:'tekkyo',src:SRC.kasetsu};
 craneG.traverse(c=>{if(c.isMesh){c.userData.info=craneInfo;pickables.push(c);}});hookG.traverse(c=>{if(c.isMesh){c.userData.info=craneInfo;pickables.push(c);}});
@@ -514,7 +530,7 @@ function cranePose(snap){
     const p=t?new THREE.Vector3(t.s+a,t.z+0.35,t.d+b):hkp;sp.setXYZ(i*2,hkp.x,hkp.y,hkp.z);sp.setXYZ(i*2+1,p.x,p.y,p.z);});
   sp.needsUpdate=true;slings.geometry.computeBoundingSphere();slings.visible=!!t&&craneG.visible;
 }
-const craneShow=day=>prog('tekkyo',day)>0&&prog('kataduke',day)<0.3;
+const craneShow=day=>day>=ACT.tekkyo.s&&prog('kasetsu',day)>=0.38&&day<=craneDepartDay();
 // 作業半径
 [[14,'R=14m 生コンバケット'],[22,'R=22m 2t吊'],[24,'R=24m 1t吊']].forEach(([r,t])=>{
   const pts=[];for(let i=0;i<=96;i++){const a=i/96*Math.PI*2;pts.push(new THREE.Vector3(crane.s+r*Math.cos(a),0.0,crane.d+r*Math.sin(a)));}
@@ -528,7 +544,7 @@ const YARD={s:64,d:-24};
 {
   const pad=boxMesh(30,0.1,20,mat(0xb7c2a8),false);pad.position.set(YARD.s+12,gEx(YARD.d)+0.05,YARD.d-6);groups.yard.add(pad);
   const enc=boxMesh(14,4.5,11,M.yard);enc.position.set(YARD.s+4,gEx(YARD.d)+2.3,YARD.d-3);
-  reg(enc,groups.yard,{n:'雪寒仮囲い（Pタイプ）＋ジェットヒータ',spec:'製作ヤード（借地 約1,100m²、木古内町字大平）。現場横の位置は模式',act:'yardK',src:'施工計画書 図7-3-1（参考図）'},between('yardK',0.5,'kataduke',0.7));
+  reg(enc,groups.yard,{n:'雪寒仮囲い（Pタイプ）＋ジェットヒータ',spec:'製作ヤード（借地 約1,100m²、木古内町字大平）。現場横の位置は模式',act:'yardK',src:'施工計画書 図7-3-1（参考図）'},between('yardK',0.5,'kasetsuTekkyo',0.5));
 }
 const yardStock={scara:[],jugon:[]};
 blocks.scara.forEach((b,i)=>{const m=boxMesh(1.13,0.6,1.26,M.stock);const col=i%10,row=Math.floor(i/10)%5,lay=Math.floor(i/50);m.position.set(YARD.s+14+col*1.35,gEx(YARD.d)+0.4+lay*0.65,YARD.d-1-row*1.5);
@@ -600,7 +616,9 @@ function drawGantt(){
 drawGantt();
 
 function countVisible(arr,act,day,key='kIn'){return arr.filter(b=>prog(act,day)>=b[key]).length;}
-let craneTarget=null,craneInit=false;const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let craneTarget=null,craneInit=false,craneState=null,ringR=0;
+function craneDepartDay(){for(let d=ACT.kasetsuTekkyo.s;d<=NDAYS;d++){if(!isOff(dateOf(d)))return d;}return NDAYS;}
+function craneArriveDay(){for(let d=ACT.tekkyo.s;d<=NDAYS;d++){if(!isOff(dateOf(d))&&prog('kasetsu',d)>=0.38)return d;}return ACT.tekkyo.s;}const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
 function update(day){
   const d=dateOf(day);
   $('dDate').textContent=fmt(d)+(isOff(d)?' 休':'');
@@ -630,16 +648,36 @@ function update(day){
     // 撤去中は、次に吊り上げる（まだ残っている）ブロックに掛ける
     if(!tgt&&day>=ACT.tekkyo.s&&day<=ACT.tekkyo.e){const p=prog('tekkyo',day);let nk=2;lift.filter(x=>x[0]==='tekkyo').forEach(([a,l])=>l.forEach(({b,k})=>{if(k>p&&k<nk){nk=k;tgt=b;}}));}
     if(ACT.namikaeshi.s<=day&&day<=ACT.namikaeshi.e&&prog('namikaeshi',day)>0.45&&!tgt)tgt={s:18,d:0,z:4.2};
-    craneGoal(tgt);craneTarget=tgt;
+    const off=isOff(dateOf(day));
+    const arrive=craneArriveDay();
+    let st;
+    if(day===craneDepartDay()){st={k:'setup',t:'搬出',d:'ブームを格納してアウトリガを納め、工事用道路から搬出します。そのあと足場の敷鉄板・足場・工事用道路の順に撤去します。'};tgt=null;}
+    else if(day===arrive){st={k:'setup',t:'搬入・据付',d:'工事用道路（敷鉄板）を通って足場へ入り、敷鉄板の上でアウトリガを張り出して据え付けます。'};tgt=null;}
+    else if(off){st={k:'rest',t:'休止（休日）',d:'ブームを格納し、フックを固定。アウトリガは張り出したまま。'};tgt=null;}
+    else if(day>ACT.shoha.e){st={k:'rest',t:'搬出待ち',d:'消波工が終わりました。仮設撤去の初日に搬出します。'};tgt=null;}
+    else if(!tgt){st={k:'rest',t:'待機',d:'この日はクレーンで吊る作業がありません（床掘など）。ブームを格納して待機。'};}
+    else{const R=radiusFromCrane(tgt.s,tgt.d),ton=tgt.ton||2;
+      const onPad=tgt.s>19.4&&tgt.s<33&&tgt.d>-2.6&&tgt.d<7.4;
+      const ok=onPad?false:ton<=1.0?R<=24:ton<=2.0?R<=22:null;
+      const nm=tgt.nm||'生コンクリート（バケット）';
+      st={k:'work',t:'作業中',d:tgt.nm?`${nm}　約${ton}t　作業半径 R=${R.toFixed(1)}m`:`波返しの生コンクリート打設（バケット）　作業半径 R=${R.toFixed(1)}m`,j:onPad?'クレーンの足場と重なる位置のブロックです。足場がある間は据えられないので、足場の範囲と撤去の時期を確認':tgt.nm?(ok===true?'仮設工平面図の吊り条件（R=22m 2t／R=24m 1t）の範囲内':ok===false?'仮設工平面図の吊り条件を超えます。性能表で確認':'2tを超える吊荷です。性能表で定格荷重を確認'):'R=14m 生コンバケットの範囲',ok:tgt.nm?ok:true,R};}
+    craneState=st;
+    craneGoal(tgt);craneTarget=tgt;setOutrigger(st.k==='setup'?0.55:1);
     if(!craneInit){cranePose(true);craneInit=true;}
+  } else {
+    craneState={k:'none',t:day<craneArriveDay()?'未搬入':'搬出済み',d:day<craneArriveDay()?`${fmt(dateOf(craneArriveDay()))} に搬入・据付の予定（足場と工事用道路ができてから）。`:'仮設撤去の初日に搬出しました。'};
   }
+  {const st=craneState;const col=st.k==='work'?(st.ok===false?'var(--warn-fg)':'var(--yard)'):st.k==='none'?'var(--muted)':'var(--temp)';
+   $('craneBox').innerHTML=`<div style="display:flex;gap:8px;align-items:center"><i class="sw" style="background:${col};width:12px;height:12px;border-radius:6px"></i><b>${st.t}</b></div><div style="margin-top:4px">${st.d}</div>${st.j?`<div class="sub" style="margin-top:2px">${st.j}</div>`:''}`;
+   ringR=st.k==='work'?st.R:0;}
   // 干渉の注意
-  const padOn=between('kasetsu',0.4,'kataduke',0.45)(day);
+  const padOn=between('kasetsu',0.3,'kasetsuTekkyo',0.75)(day);
   const clash=padOn&&(blocks.scara.some(b=>b.s>19.4&&b.d<7.4&&prog('hifuku',day)>=b.kIn)||prog('namikaeshi',day)>0);
   const wb=$('warnBox');
   if(clash){wb.hidden=false;wb.innerHTML='<b>注意：</b>仮設工平面図のクレーン足場（SP-19.4〜-33、波返前面から陸側2.6m〜海側7.4m）が、スカラブロック上段と波返の位置に重なっています。足場を残したままでは、SP-19.4より先の上段ブロックと波返が施工できません。足場の位置・撤去の時期を確認してください。';}
   else wb.hidden=true;
   // 工程表の今日線
+  drawRing();
   const g=$('gNow');if(g){const x=$('gantt')._x(day);g.setAttribute('x1',x);g.setAttribute('x2',x);}
   rebuildCaps(day,+secS.value);
 }
