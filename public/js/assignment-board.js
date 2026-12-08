@@ -43,6 +43,7 @@
         place: app.dataset.placeUrl,
         remove: app.dataset.removeUrl,
         copyDay: app.dataset.copyDayUrl,
+        history: app.dataset.historyUrl,
         base: app.dataset.baseUrl,
         machineSchedule: app.dataset.machineScheduleUrl
     };
@@ -286,6 +287,15 @@
             return;
         }
         var saved = await mutate(urls.place, {staff_id: staffId, workplace_id: workplaceId, work_date: workDate});
+        if (saved && saved.requiresConfirmation) {
+            // 他現場に配置済み: サーバーの最新状態を元に確認し、OK のときだけ移動する
+            if (!window.confirm(saved.message)) {
+                toast('移動を取り消しました。', 'warning');
+                refreshBoard(false);
+                return;
+            }
+            saved = await mutate(urls.place, {staff_id: staffId, workplace_id: workplaceId, work_date: workDate, confirm_move: true});
+        }
         if (saved) {
             selectedStaffId = null;
             render();
@@ -323,6 +333,9 @@
                 return false;
             }
             var body = await response.json();
+            if (!response.ok && body.requires_confirmation) {
+                return {requiresConfirmation: true, message: body.message || '他の現場に配置済みです。移動しますか？'};
+            }
             if (!response.ok) throw new Error(body.message || '処理に失敗しました。');
             if (body.board) boardData = body.board;
             render();
@@ -444,6 +457,81 @@
             renderStaff();
         });
     });
+    var historyLogs = [];
+    var historyDialog = document.getElementById('abHistoryDialog');
+    var historyBody = document.getElementById('abHistoryBody');
+    var historySearch = document.getElementById('abHistorySearch');
+    var ACTION_LABELS = {place: '配置', move: '移動', remove: '解除'};
+    var SOURCE_LABELS = {board: 'ボード', legacy: '配置一覧', copy: '前日コピー'};
+
+    function formatMd(value) {
+        var d = parseDate(value);
+        return (d.getMonth() + 1) + '/' + d.getDate() + '(' + '日月火水木金土'.charAt(d.getDay()) + ')';
+    }
+
+    function renderHistory() {
+        var q = (historySearch.value || '').trim();
+        var rows = historyLogs.filter(function (log) {
+            if (!q) return true;
+            return [log.staff_name, log.from_workplace_name, log.to_workplace_name, log.user_name]
+                .join(' ').indexOf(q) !== -1;
+        });
+        if (!rows.length) {
+            historyBody.innerHTML = '<p class="ab-history-empty">' + (historyLogs.length ? '該当する履歴はありません。' : 'この2週間の変更履歴はまだありません。') + '</p>';
+            return;
+        }
+        historyBody.innerHTML = '<ul class="ab-history-list">' + rows.map(function (log) {
+            var route;
+            if (log.action === 'move') {
+                route = escapeHtml(log.from_workplace_name || '—') + ' <span class="ab-history-arrow">→</span> ' + escapeHtml(log.to_workplace_name || '—');
+            } else if (log.action === 'remove') {
+                route = escapeHtml(log.from_workplace_name || '—') + ' から解除';
+            } else {
+                route = escapeHtml(log.to_workplace_name || '—') + ' に配置';
+            }
+            return '<li class="ab-history-item is-' + escapeHtml(log.action) + '">'
+                + '<div class="ab-history-main">'
+                + '<span class="ab-history-badge">' + escapeHtml(ACTION_LABELS[log.action] || log.action) + '</span>'
+                + '<strong>' + escapeHtml(log.staff_name || '—') + '</strong>'
+                + '<span class="ab-history-date">' + escapeHtml(formatMd(log.work_date)) + '分</span>'
+                + '</div>'
+                + '<div class="ab-history-route">' + route + '</div>'
+                + '<div class="ab-history-meta">' + escapeHtml(log.created_at || '') + '・'
+                + escapeHtml(log.user_name || '不明') + '・' + escapeHtml(SOURCE_LABELS[log.source] || log.source) + '</div>'
+                + '</li>';
+        }).join('') + '</ul>';
+    }
+
+    async function openHistory() {
+        if (!historyDialog || !urls.history) return;
+        historyBody.innerHTML = '<p class="ab-history-empty">読み込み中…</p>';
+        if (typeof historyDialog.showModal === 'function') historyDialog.showModal(); else historyDialog.setAttribute('open', '');
+        try {
+            var response = await fetch(urls.history + '?start_date=' + encodeURIComponent(boardData.start_date), {
+                credentials: 'same-origin',
+                headers: {'Accept': 'application/json'}
+            });
+            if (!response.ok) throw new Error();
+            var body = await response.json();
+            historyLogs = body.logs || [];
+            document.getElementById('abHistoryRange').textContent = formatMd(body.from) + '〜' + formatMd(body.to) + 'の作業日分（新しい順）';
+            renderHistory();
+        } catch (error) {
+            historyBody.innerHTML = '<p class="ab-history-empty">履歴を取得できませんでした。</p>';
+        }
+    }
+
+    function closeHistory() {
+        if (typeof historyDialog.close === 'function') historyDialog.close(); else historyDialog.removeAttribute('open');
+    }
+
+    if (historyDialog) {
+        document.getElementById('abOpenHistory').addEventListener('click', openHistory);
+        document.getElementById('abCloseHistory').addEventListener('click', closeHistory);
+        historySearch.addEventListener('input', renderHistory);
+        historyDialog.addEventListener('click', function (event) { if (event.target === historyDialog) closeHistory(); });
+    }
+
     document.getElementById('abClearSelection').addEventListener('click', function () { selectedStaffId = null; render(); });
     document.getElementById('abMobileCancelSelection').addEventListener('click', function () { selectedStaffId = null; render(); });
     document.getElementById('abPreviousWeek').addEventListener('click', function () { navigateWeek(-7); });

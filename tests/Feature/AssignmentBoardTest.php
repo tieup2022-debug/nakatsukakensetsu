@@ -83,7 +83,16 @@ class AssignmentBoardTest extends TestCase
             $table->timestamps();
         });
 
+        Schema::create('m_user', function (Blueprint $table): void {
+            $table->id();
+            $table->string('user_name');
+            $table->timestamp('deleted_at')->nullable();
+            $table->timestamps();
+        });
+        (include database_path('migrations/2026_12_08_000001_create_assignment_logs_table.php'))->up();
+
         $now = now();
+        DB::table('m_user')->insert(['id' => 1, 'user_name' => '坂本', 'created_at' => $now, 'updated_at' => $now]);
         DB::table('m_staff')->insert([
             ['id' => 1, 'staff_name' => '村田 亮介', 'staff_type' => 1, 'sort_number' => 1, 'deleted_at' => null, 'created_at' => $now, 'updated_at' => $now],
             ['id' => 2, 'staff_name' => '住吉 正己', 'staff_type' => 2, 'sort_number' => 2, 'deleted_at' => null, 'created_at' => $now, 'updated_at' => $now],
@@ -241,6 +250,7 @@ class AssignmentBoardTest extends TestCase
             'workplace_id' => 20,
             'work_date' => '2026-08-31',
             'start_date' => '2026-08-31',
+            'confirm_move' => true,
         ]);
 
         $response->assertOk()->assertJsonPath('board.assignments.0.workplace_id', 20);
@@ -271,7 +281,7 @@ class AssignmentBoardTest extends TestCase
             DB::table('t_attendance')->insert(['staff_id' => 1, 'workplace_id' => $workplaceId, 'work_date' => '2026-08-31', 'start_time' => '08:15:00']);
         }
         $before = DB::table('t_attendance')->get()->toArray();
-        $result = $service->placeStaffOnBoard(1, 20, '2026-08-31');
+        $result = $service->placeStaffOnBoard(1, 20, '2026-08-31', true);
         $this->assertFalse($result['ok']);
         $this->assertStringContainsString('複数', $result['message']);
         $this->assertEquals($before, DB::table('t_attendance')->get()->toArray());
@@ -347,5 +357,63 @@ class AssignmentBoardTest extends TestCase
         $response->assertOk()->assertJsonPath('message', '9/4の配置をコピーしました。');
         $this->assertDatabaseHas('t_assignment', ['workplace_id' => 10, 'work_date' => '2026-09-07', 'master_id' => 1]);
         $this->assertDatabaseMissing('t_assignment', ['work_date' => '2026-09-07', 'master_id' => 2]);
+    }
+
+    public function test_placing_staff_already_on_other_site_requires_confirmation_and_changes_nothing(): void
+    {
+        $service = app(AssignmentService::class);
+        $this->assertTrue($service->placeStaffOnBoard(1, 10, '2026-08-31')['ok']);
+
+        $response = $this->withSession(['login_user_id' => 1])->postJson(route('top.assignment.board.place'), [
+            'staff_id' => 1,
+            'workplace_id' => 20,
+            'work_date' => '2026-08-31',
+            'start_date' => '2026-08-31',
+        ]);
+
+        $response->assertStatus(409)->assertJsonPath('requires_confirmation', true);
+        $this->assertStringContainsString('滝ノ下', $response->json('message'));
+        $this->assertStringContainsString('吉岡', $response->json('message'));
+        $this->assertDatabaseHas('t_assignment', ['master_id' => 1, 'workplace_id' => 10, 'work_date' => '2026-08-31']);
+        $this->assertDatabaseMissing('t_assignment', ['master_id' => 1, 'workplace_id' => 20, 'work_date' => '2026-08-31']);
+        $this->assertDatabaseMissing('t_assignment_logs', ['action' => 'move']);
+    }
+
+    public function test_confirmed_move_and_removal_are_recorded_with_operator_and_shown_in_history(): void
+    {
+        $this->withSession(['login_user_id' => 1]);
+        $service = app(AssignmentService::class);
+        $this->assertTrue($service->placeStaffOnBoard(1, 10, '2026-08-31')['ok']);
+        $this->assertTrue($service->placeStaffOnBoard(1, 20, '2026-08-31', true)['ok']);
+        $this->assertTrue($service->removeStaffFromBoard(1, 20, '2026-08-31')['ok']);
+
+        $this->assertDatabaseHas('t_assignment_logs', [
+            'staff_id' => 1, 'staff_name' => '村田 亮介', 'action' => 'move', 'source' => 'board',
+            'from_workplace_name' => '滝ノ下', 'to_workplace_name' => '吉岡', 'user_name' => '坂本',
+        ]);
+        $this->assertDatabaseHas('t_assignment_logs', ['staff_id' => 1, 'action' => 'remove', 'from_workplace_name' => '吉岡']);
+
+        $res = $this->getJson(route('top.assignment.board.history', ['start_date' => '2026-08-31']))->assertOk();
+        $this->assertSame(['remove', 'move', 'place'], array_column($res->json('logs'), 'action'));
+    }
+
+    public function test_copy_previous_day_logs_only_staff_whose_site_changed(): void
+    {
+        $this->withSession(['login_user_id' => 1]);
+        $service = app(AssignmentService::class);
+        $this->assertTrue($service->placeStaffOnBoard(1, 10, '2026-08-28')['ok']);
+        $this->assertTrue($service->placeStaffOnBoard(2, 20, '2026-08-28')['ok']);
+        $this->assertTrue($service->placeStaffOnBoard(1, 10, '2026-08-31')['ok']);
+        $this->assertTrue($service->placeStaffOnBoard(2, 10, '2026-08-31')['ok']);
+        DB::table('t_assignment_logs')->delete();
+
+        $this->assertTrue($service->copyPreviousBoardDay('2026-08-31')['ok']);
+
+        $logs = DB::table('t_assignment_logs')->get();
+        $this->assertCount(1, $logs);
+        $this->assertSame('move', $logs[0]->action);
+        $this->assertSame('copy', $logs[0]->source);
+        $this->assertSame(2, (int) $logs[0]->staff_id);
+        $this->assertSame('吉岡', $logs[0]->to_workplace_name);
     }
 }

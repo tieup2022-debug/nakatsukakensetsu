@@ -12,6 +12,7 @@
         data-place-url="{{ $boardPlaceUrl }}"
         data-remove-url="{{ $boardRemoveUrl }}"
         data-copy-day-url="{{ $boardCopyDayUrl }}"
+        data-history-url="{{ $boardHistoryUrl ?? '' }}"
         data-base-url="{{ $boardBaseUrl }}"
         data-machine-schedule-url="{{ $machineScheduleUrl }}"
     >
@@ -42,6 +43,7 @@
                 @if (!empty($canAccessAssignmentSettings))
                     <a class="ab-button is-soft" href="{{ route('setting.assignment.manage') }}">詳細入力</a>
                 @endif
+                <button class="ab-button is-soft" id="abOpenHistory" type="button">🕘 変更履歴</button>
                 <button class="ab-button is-week" id="abPrintWeek" type="button">▣ 1週間出力</button>
                 <button class="ab-button is-two-weeks" id="abPrintTwoWeeks" type="button">▣ 2週間出力</button>
             </div>
@@ -96,6 +98,21 @@
             <button id="abMobileCancelSelection" type="button">解除</button>
         </div>
         <div class="ab-toast-region" id="abToastRegion" aria-live="polite"></div>
+
+        <dialog class="ab-history-dialog" id="abHistoryDialog" aria-labelledby="abHistoryTitle">
+            <div class="ab-history-head">
+                <div>
+                    <h2 id="abHistoryTitle">配置の変更履歴</h2>
+                    <small id="abHistoryRange">表示中の2週間分</small>
+                </div>
+                <button class="ab-icon-button" id="abCloseHistory" type="button" aria-label="閉じる">×</button>
+            </div>
+            <label class="ab-search-field ab-history-search">
+                <span aria-hidden="true">⌕</span>
+                <input id="abHistorySearch" type="search" placeholder="名前・現場・操作した人で絞り込み" autocomplete="off">
+            </label>
+            <div class="ab-history-body" id="abHistoryBody" aria-live="polite"></div>
+        </dialog>
     </div>
 
     <script type="application/json" id="assignmentBoardInitial">@json($boardData)</script>

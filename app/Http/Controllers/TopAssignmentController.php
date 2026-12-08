@@ -66,6 +66,7 @@ class TopAssignmentController extends Controller
                 'boardPlaceUrl' => route('top.assignment.board.place'),
                 'boardRemoveUrl' => route('top.assignment.board.remove'),
                 'boardCopyDayUrl' => route('top.assignment.board.copy-day'),
+                'boardHistoryUrl' => route('top.assignment.board.history'),
                 'boardBaseUrl' => route('top.assignment', ['view' => 'board']),
                 'legacyAssignmentUrl' => route('top.assignment', ['work_date' => $startDate]),
                 'machineScheduleUrl' => route('top.machine.schedule', [
@@ -328,12 +329,14 @@ class TopAssignmentController extends Controller
             'workplace_id' => ['required', 'integer', 'min:1'],
             'work_date' => ['required', 'date_format:Y-m-d'],
             'start_date' => ['required', 'date_format:Y-m-d'],
+            'confirm_move' => ['nullable', 'boolean'],
         ]);
 
         $result = $this->assignmentService->placeStaffOnBoard(
             (int) $validated['staff_id'],
             (int) $validated['workplace_id'],
-            $validated['work_date']
+            $validated['work_date'],
+            (bool) ($validated['confirm_move'] ?? false)
         );
 
         return $this->boardMutationResponse($result, $validated['start_date']);
@@ -376,6 +379,27 @@ class TopAssignmentController extends Controller
         return $this->boardMutationResponse($result, $validated['start_date']);
     }
 
+    public function boardHistory(Request $request)
+    {
+        if (! session()->has('login_user_id')) {
+            return response()->json(['message' => 'ログインが必要です。'], 401);
+        }
+
+        $validated = $request->validate([
+            'start_date' => ['required', 'date_format:Y-m-d'],
+        ]);
+        $start = Carbon::parse($this->resolveBoardStartDate($validated['start_date']));
+
+        return response()->json([
+            'from' => $start->toDateString(),
+            'to' => $start->copy()->addDays(13)->toDateString(),
+            'logs' => $this->assignmentService->getAssignmentLogs(
+                $start->toDateString(),
+                $start->copy()->addDays(13)->toDateString()
+            ),
+        ]);
+    }
+
     private function normalizeIntMap(array $map): array
     {
         $result = [];
@@ -402,11 +426,14 @@ class TopAssignmentController extends Controller
         }
     }
 
-    /** @param array{ok: bool, message: string} $result */
+    /** @param array{ok: bool, message: string, requires_confirmation?: bool} $result */
     private function boardMutationResponse(array $result, string $startDate)
     {
         if (! ($result['ok'] ?? false)) {
-            return response()->json(['message' => $result['message'] ?? '処理に失敗しました。'], 409);
+            return response()->json([
+                'message' => $result['message'] ?? '処理に失敗しました。',
+                'requires_confirmation' => (bool) ($result['requires_confirmation'] ?? false),
+            ], 409);
         }
 
         $boardData = $this->assignmentService->getBoardData($this->resolveBoardStartDate($startDate), 14);

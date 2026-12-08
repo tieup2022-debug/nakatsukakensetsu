@@ -349,6 +349,7 @@ class AssignmentService
                         DB::table('t_assignment')
                             ->where('id', '=', $exsitsStaffCheck->id)
                             ->delete();
+                        $this->logAssignmentChange((string) $workDate, (int) $staffId, 'remove', 'legacy', (int) $workplaceId, null);
 
                         // Keep saved hours when unassigning before a workplace change.
                     } elseif (! $exsitsStaffCheck && $assignFlg == 1) {
@@ -362,6 +363,7 @@ class AssignmentService
                                 'created_at' => now(),
                                 'updated_at' => now(),
                             ]);
+                        $this->logAssignmentChange((string) $workDate, (int) $staffId, 'place', 'legacy', null, (int) $workplaceId);
                     }
                 }
 
@@ -491,6 +493,17 @@ class AssignmentService
             if (isset($workplaceId) && isset($workDate) && isset($previousDate)) {
                 DB::beginTransaction();
 
+                $staffType = (string) config('assignments.master_type.staff');
+                $beforeStaff = DB::table('t_assignment')
+                    ->where('workplace_id', '=', $workplaceId)
+                    ->where('work_date', '=', $workDate)
+                    ->where('master_type', '=', $staffType)
+                    ->whereNull('deleted_at')
+                    ->pluck('master_id')
+                    ->mapWithKeys(fn ($id) => [(int) $id => (int) $workplaceId])
+                    ->all();
+                $afterStaff = [];
+
                 DB::table('t_assignment')
                     ->where('workplace_id', '=', $workplaceId)
                     ->where('work_date', '=', $workDate)
@@ -538,7 +551,12 @@ class AssignmentService
                         'created_at' => now(),
                         'updated_at' => now(),
                     ]);
+                    if ((string) $value->master_type === $staffType) {
+                        $afterStaff[(int) $value->master_id] = (int) $workplaceId;
+                    }
                 }
+
+                $this->logBulkChanges((string) $workDate, $beforeStaff, $afterStaff, 'copy');
 
                 DB::commit();
 
@@ -693,11 +711,13 @@ class AssignmentService
     }
 
     /**
-     * 人員を指定日の指定現場へ配置する。同日他現場の配置は移動扱いにする。
+     * 人員を指定日の指定現場へ配置する。
+     * 同日に他現場へ配置済みの場合は、$confirmedMove が true のときだけ移動する
+     * （false なら requires_confirmation 付きで止め、画面側で確認を出す）。
      *
-     * @return array{ok: bool, message: string}
+     * @return array{ok: bool, message: string, requires_confirmation?: bool}
      */
-    public function placeStaffOnBoard(int $staffId, int $workplaceId, string $workDate): array
+    public function placeStaffOnBoard(int $staffId, int $workplaceId, string $workDate, bool $confirmedMove = false): array
     {
         try {
             $staffMasterType = (string) config('assignments.master_type.staff');
@@ -725,12 +745,14 @@ class AssignmentService
                 return ['ok' => false, 'message' => '欠勤予定のため配置できません。'];
             }
 
-            DB::transaction(function () use ($staffId, $workplaceId, $workDate, $staffMasterType): void {
+            $conflict = null;
+            DB::transaction(function () use ($staffId, $workplaceId, $workDate, $staffMasterType, $confirmedMove, &$conflict): void {
                 $currentWorkplaceIds = DB::table('t_assignment')
                     ->where('master_id', $staffId)
                     ->where('master_type', $staffMasterType)
                     ->where('work_date', $workDate)
                     ->whereNull('deleted_at')
+                    ->lockForUpdate()
                     ->pluck('workplace_id')
                     ->map(fn ($id) => (int) $id)
                     ->unique()
@@ -745,6 +767,13 @@ class AssignmentService
                         ->where('work_date', $workDate)
                         ->whereNull('deleted_at')
                         ->update(['updated_at' => now()]);
+
+                    return;
+                }
+
+                $otherWorkplaceIds = array_values(array_diff($currentWorkplaceIds, [$workplaceId]));
+                if ($otherWorkplaceIds !== [] && ! $confirmedMove) {
+                    $conflict = $otherWorkplaceIds;
 
                     return;
                 }
@@ -766,7 +795,36 @@ class AssignmentService
                     'created_at' => now(),
                     'updated_at' => now(),
                 ]);
+
+                $this->logAssignmentChange(
+                    $workDate,
+                    $staffId,
+                    $otherWorkplaceIds === [] ? 'place' : 'move',
+                    'board',
+                    $otherWorkplaceIds[0] ?? null,
+                    $workplaceId
+                );
             });
+
+            if ($conflict !== null) {
+                $names = $this->workplaceNames($conflict);
+                $staffName = $this->staffNames([$staffId])[$staffId] ?? '人員';
+                $targetName = $this->workplaceNames([$workplaceId])[$workplaceId] ?? '選択した現場';
+                $currentLabel = implode('・', array_map(fn ($id) => $names[$id] ?? '他現場', $conflict));
+
+                return [
+                    'ok' => false,
+                    'requires_confirmation' => true,
+                    'message' => sprintf(
+                        "%sさんは %s に「%s」へ配置済みです。\n「%s」へ移動しますか？（%sからは外れます）",
+                        $staffName,
+                        Carbon::parse($workDate)->format('n/j'),
+                        $currentLabel,
+                        $targetName,
+                        $currentLabel
+                    ),
+                ];
+            }
 
             return ['ok' => true, 'message' => '配置を保存しました。'];
         } catch (\DomainException $e) {
@@ -792,13 +850,17 @@ class AssignmentService
             $staffMasterType = (string) config('assignments.master_type.staff');
 
             DB::transaction(function () use ($staffId, $workplaceId, $workDate, $staffMasterType): void {
-                DB::table('t_assignment')
+                $deleted = DB::table('t_assignment')
                     ->where('master_id', $staffId)
                     ->where('master_type', $staffMasterType)
                     ->where('workplace_id', $workplaceId)
                     ->where('work_date', $workDate)
                     ->whereNull('deleted_at')
                     ->delete();
+
+                if ($deleted > 0) {
+                    $this->logAssignmentChange($workDate, $staffId, 'remove', 'board', $workplaceId, null);
+                }
 
                 // Attendance is an actual record, not part of the placement plan.
             });
@@ -875,6 +937,16 @@ class AssignmentService
                 ->all();
 
             DB::transaction(function () use ($sourceRows, $workDate, $workplaceIds, $staffMasterType, $absentStaffIds, $manualStaffIds): void {
+                $beforeMap = DB::table('t_assignment')
+                    ->where('master_type', $staffMasterType)
+                    ->whereIn('master_id', $manualStaffIds)
+                    ->where('work_date', $workDate)
+                    ->whereIn('workplace_id', $workplaceIds)
+                    ->whereNull('deleted_at')
+                    ->get(['master_id', 'workplace_id'])
+                    ->mapWithKeys(fn ($r) => [(int) $r->master_id => (int) $r->workplace_id])
+                    ->all();
+
                 DB::table('t_assignment')
                     ->where('master_type', $staffMasterType)
                     ->whereIn('master_id', $manualStaffIds)
@@ -901,6 +973,12 @@ class AssignmentService
                 if ($inserts !== []) {
                     DB::table('t_assignment')->insert($inserts);
                 }
+
+                $afterMap = [];
+                foreach ($inserts as $row) {
+                    $afterMap[(int) $row['master_id']] = (int) $row['workplace_id'];
+                }
+                $this->logBulkChanges($workDate, $beforeMap, $afterMap, 'copy');
             });
 
             return [
@@ -916,6 +994,182 @@ class AssignmentService
 
             return ['ok' => false, 'message' => '前日コピーに失敗しました。'];
         }
+    }
+
+    /**
+     * 配置変更履歴を取得する（新しい順）。
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function getAssignmentLogs(string $fromDate, string $toDate, int $limit = 300): array
+    {
+        if (! $this->assignmentLogTableExists()) {
+            return [];
+        }
+
+        return DB::table('t_assignment_logs')
+            ->whereBetween('work_date', [$fromDate, $toDate])
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->limit($limit)
+            ->get()
+            ->map(fn ($row) => [
+                'id' => (int) $row->id,
+                'work_date' => Carbon::parse($row->work_date)->toDateString(),
+                'staff_id' => (int) $row->staff_id,
+                'staff_name' => (string) ($row->staff_name ?? ''),
+                'action' => (string) $row->action,
+                'source' => (string) $row->source,
+                'from_workplace_name' => $row->from_workplace_name,
+                'to_workplace_name' => $row->to_workplace_name,
+                'user_name' => $row->user_name,
+                'created_at' => $row->created_at ? Carbon::parse($row->created_at)->format('Y-m-d H:i') : null,
+            ])
+            ->all();
+    }
+
+    private ?bool $logTableExists = null;
+
+    private function assignmentLogTableExists(): bool
+    {
+        if ($this->logTableExists === null) {
+            try {
+                $this->logTableExists = \Illuminate\Support\Facades\Schema::hasTable('t_assignment_logs');
+            } catch (\Throwable) {
+                $this->logTableExists = false;
+            }
+        }
+
+        return $this->logTableExists;
+    }
+
+    /**
+     * 配置変更を1件記録する。履歴の失敗で配置保存そのものを止めない。
+     */
+    private function logAssignmentChange(string $workDate, int $staffId, string $action, string $source, ?int $fromWorkplaceId, ?int $toWorkplaceId): void
+    {
+        $this->writeAssignmentLogs([[
+            'work_date' => $workDate,
+            'staff_id' => $staffId,
+            'action' => $action,
+            'source' => $source,
+            'from' => $fromWorkplaceId,
+            'to' => $toWorkplaceId,
+        ]]);
+    }
+
+    /**
+     * 一括処理（前日コピー等）の前後差分から、変化した人員だけを記録する。
+     *
+     * @param  array<int, int>  $before  staff_id => workplace_id
+     * @param  array<int, int>  $after  staff_id => workplace_id
+     */
+    private function logBulkChanges(string $workDate, array $before, array $after, string $source): void
+    {
+        $entries = [];
+        foreach (array_unique(array_merge(array_keys($before), array_keys($after))) as $staffId) {
+            $from = $before[$staffId] ?? null;
+            $to = $after[$staffId] ?? null;
+            if ($from === $to) {
+                continue;
+            }
+            $entries[] = [
+                'work_date' => $workDate,
+                'staff_id' => (int) $staffId,
+                'action' => $to === null ? 'remove' : ($from === null ? 'place' : 'move'),
+                'source' => $source,
+                'from' => $from,
+                'to' => $to,
+            ];
+        }
+        $this->writeAssignmentLogs($entries);
+    }
+
+    /**
+     * @param  array<int, array{work_date: string, staff_id: int, action: string, source: string, from: ?int, to: ?int}>  $entries
+     */
+    private function writeAssignmentLogs(array $entries): void
+    {
+        if ($entries === [] || ! $this->assignmentLogTableExists()) {
+            return;
+        }
+
+        try {
+            $staffNames = $this->staffNames(array_column($entries, 'staff_id'));
+            $workplaceNames = $this->workplaceNames(array_filter(array_merge(array_column($entries, 'from'), array_column($entries, 'to'))));
+            [$userId, $userName] = $this->currentActor();
+            $now = now();
+
+            $rows = array_map(fn (array $e) => [
+                'work_date' => $e['work_date'],
+                'staff_id' => $e['staff_id'],
+                'staff_name' => $staffNames[$e['staff_id']] ?? null,
+                'action' => $e['action'],
+                'source' => $e['source'],
+                'from_workplace_id' => $e['from'],
+                'from_workplace_name' => $e['from'] !== null ? ($workplaceNames[$e['from']] ?? null) : null,
+                'to_workplace_id' => $e['to'],
+                'to_workplace_name' => $e['to'] !== null ? ($workplaceNames[$e['to']] ?? null) : null,
+                'user_id' => $userId,
+                'user_name' => $userName,
+                'created_at' => $now,
+            ], $entries);
+
+            foreach (array_chunk($rows, 200) as $chunk) {
+                DB::table('t_assignment_logs')->insert($chunk);
+            }
+        } catch (\Throwable $e) {
+            error($e, __FILE__, __METHOD__, __LINE__);
+        }
+    }
+
+    /** @return array{0: ?int, 1: ?string} */
+    private function currentActor(): array
+    {
+        $userId = session('login_user_id');
+        if (! $userId) {
+            return [null, null];
+        }
+        $name = null;
+        try {
+            if (\Illuminate\Support\Facades\Schema::hasTable('m_user')) {
+                $name = DB::table('m_user')->where('id', (int) $userId)->value('user_name');
+            }
+        } catch (\Throwable) {
+            $name = null;
+        }
+
+        return [(int) $userId, $name !== null ? mb_substr((string) $name, 0, 255) : null];
+    }
+
+    /**
+     * @param  array<int, int>  $ids
+     * @return array<int, string>
+     */
+    private function staffNames(array $ids): array
+    {
+        $ids = array_values(array_unique(array_map('intval', $ids)));
+        if ($ids === []) {
+            return [];
+        }
+
+        return DB::table('m_staff')->whereIn('id', $ids)->pluck('staff_name', 'id')
+            ->mapWithKeys(fn ($name, $id) => [(int) $id => (string) $name])->all();
+    }
+
+    /**
+     * @param  array<int, int|null>  $ids
+     * @return array<int, string>
+     */
+    private function workplaceNames(array $ids): array
+    {
+        $ids = array_values(array_unique(array_map('intval', array_filter($ids))));
+        if ($ids === []) {
+            return [];
+        }
+
+        return DB::table('m_workplace')->whereIn('id', $ids)->pluck('workplace_name', 'id')
+            ->mapWithKeys(fn ($name, $id) => [(int) $id => (string) $name])->all();
     }
 
     /**

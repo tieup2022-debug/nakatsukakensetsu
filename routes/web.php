@@ -60,6 +60,7 @@ Route::get('/top/assignment/board-data', [TopAssignmentController::class, 'board
 Route::post('/top/assignment/board-place', [TopAssignmentController::class, 'boardPlace'])->name('top.assignment.board.place');
 Route::post('/top/assignment/board-remove', [TopAssignmentController::class, 'boardRemove'])->name('top.assignment.board.remove');
 Route::post('/top/assignment/board-copy-day', [TopAssignmentController::class, 'boardCopyDay'])->name('top.assignment.board.copy-day');
+Route::get('/top/assignment/board-history', [TopAssignmentController::class, 'boardHistory'])->name('top.assignment.board.history');
 
 // 社内掲示板
 Route::middleware('nakatsuka.auth')->group(function (): void {
