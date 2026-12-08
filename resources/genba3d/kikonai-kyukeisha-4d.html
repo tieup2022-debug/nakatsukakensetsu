@@ -55,6 +55,14 @@ aside{display:grid;gap:10px;align-content:start;min-width:0}
 .num{font-family:var(--num);font-variant-numeric:tabular-nums}
 .cnt{display:grid;grid-template-columns:1fr auto;gap:3px 8px;font-size:13px}
 .warn{background:var(--warn-bg);color:var(--warn-fg);border-radius:4px;padding:7px 9px;font-size:12.5px}
+.issues{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));align-items:start}
+.iss{border:1px solid var(--line);border-radius:5px;padding:6px 9px;font-size:12.5px}
+.iss.on{background:var(--warn-bg);border-color:color-mix(in srgb,var(--warn-fg) 45%,transparent)}
+.iss summary{cursor:pointer;font-weight:700;list-style-position:outside}
+.iss .pill{display:inline-block;font-size:11px;font-weight:700;color:var(--warn-fg);border:1px solid currentColor;border-radius:9px;padding:0 6px;margin-right:4px}
+.iss p{margin:5px 0}
+.iss ol{margin:4px 0 2px;padding-left:1.3em;display:grid;gap:5px}
+.iss .chk{color:var(--muted);display:block;font-size:12px}
 .layers{display:grid;grid-template-columns:1fr 1fr;gap:2px 8px;font-size:12.5px}
 .layers label{display:flex;gap:5px;align-items:center;cursor:pointer}
 #info{font-size:12.5px}
@@ -102,7 +110,7 @@ select{font:inherit;font-size:12.5px;background:var(--panel);color:var(--fg);bor
     <div class="card now"><h2>この日の作業</h2><ul id="nowList"></ul></div>
     <div class="card"><h2>クレーンの設置状況</h2><div id="craneBox" style="font-size:12.5px"></div></div>
     <div class="card"><h2>据付・撤去の累計</h2><div class="cnt" id="counts"></div></div>
-    <div id="warnBox" class="warn" hidden></div>
+    <div id="issueSum" class="warn" hidden></div>
     <div class="card"><h2>部材の情報</h2><div id="info">部材をクリックすると、名称・仕様・工程・出典図面を表示します。</div></div>
   </aside>
 </div>
@@ -116,6 +124,8 @@ select{font:inherit;font-size:12.5px;background:var(--panel);color:var(--fg);bor
   </div>
   <div class="gantt-wrap"><svg id="gantt" viewBox="0 0 1000 300" role="img" aria-label="計画工程表"></svg></div>
 </div>
+
+<section class="card" id="issuesCard"><h2>注意点と改善案</h2><div class="issues" id="issues"></div><div class="sub" style="margin-top:8px">改善案は、このモデルで測った距離をもとにした案です。採用する前に、性能表・現地・監督員と確認してください。</div></section>
 
 <div class="main" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
   <div class="card">
@@ -616,6 +626,31 @@ function drawGantt(){
 drawGantt();
 
 function countVisible(arr,act,day,key='kIn'){return arr.filter(b=>prog(act,day)>=b[key]).length;}
+const ISSUES=[
+ {id:'pad',t:'クレーン足場が、スカラブロック上段・波返と重なる',
+  why:'仮設工平面図（参考図）の50tラフターの足場は SP-19.4〜-33、波返の前面から陸側2.6m〜海側7.4m。SP-19.4〜-26.5（約7m）では、スカラブロックの上の段と波返の位置にかかります。足場を置いたままでは、そこが施工できません。',
+  fix:[
+   ['案1 段取りを分ける（足場はそのまま）','足場から届く作業（撤去・ホロースケヤー・足場にかからないスカラ・消波）を先に終え、クレーン搬出 → 足場撤去 → 波返の背後（SP-23付近の陸側）にクレーンを据え直し、残りのスカラ上段と波返を施工。残りのブロックまでの作業半径は最大約14mなので、25t級でも届く見込みです。据え直しの分、工程が数日のびます。','確認：性能表（R=14mで約2.4t）、陸側の据付地盤と用地、工程'],
+   ['案2 最初から陸側に据える（盛土の足場をやめる）','波返の背後すぐ（前面から約4.5m）に、SP-12.5付近とSP-22付近の2か所で据え替えると、一番遠い消波ブロックまで最大約22m。1か所だけだと約23m、もっと陸側だと25m前後になり、50tの吊り条件（R=22mで2t）を超えるので70t級が必要です。盛土足場（約68m³）と大型土のうは不要になります。','確認：アウトリガが波返背後の埋戻し範囲にかかるので、据える時期と敷鉄板の養生。機種を上げる場合の費用'],
+   ['案3 監督員と協議する','仮設工平面図は参考図なので、受注者の計画で変えられる可能性があります。変更後の仮設計画を施工計画書に載せ、指定仮設かどうか、変更で費用の扱いが変わるかを確認します。','確認：特記仕様書の仮設の扱い']]},
+ {id:'demob',t:'仮設撤去に使える日がほとんどない',
+  why:'消波工が3/20まで、工期末が3/23なので、仮設撤去は3/22・3/23の2日だけ。そこでクレーン搬出、敷鉄板46枚、足場盛土、工事用道路、製作ヤードの原形復旧をすべて行うことになります。',
+  fix:[
+   ['案1 ヤードを早く空ける','ジュゴンブロック新材65個を、製作・強度確認が済みしだい現場の仮置場へ運び、製作ヤードの雪寒仮囲いの撤去と原形復旧を3月上旬に済ませる。','確認：現場の仮置場の広さ（段積みしない）'],
+   ['案2 道路の撤去を前倒し','消波工の最後の数日は資材の搬入が無いので、国道側から工事用道路の敷鉄板を回収しはじめ、最後はクレーン搬出と足場撤去だけにする。','確認：クレーン搬出の通路を残す順番'],
+   ['案3 消波工を詰める','有材71個の再据付を、表法被覆工と並べて（2月下旬から）始める。クレーン1台なので1日の据付個数と潮待ちを見て、日数を決め直す。','確認：1日あたりの据付個数の実績、天候の予備日']]},
+ {id:'weight',t:'スカラブロック標準タイプは約2.36t（2tを超える）',
+  why:'ブロック詳細図の体積1.027m³×2.30t/m³ ＝ 約2.36t。仮設工平面図の吊り条件「R=22mで2t」より重く、吊具の重さも加わります。',
+  fix:[
+   ['案1 実際の重さで吊り条件を作り直す','施工計画書のクレーン作業表を「2t」ではなく実重量（約2.36t＋吊具）で書き、据付する位置ごとの作業半径（このモデルではおおむね10〜16m）で、性能表の定格荷重を確認する。','確認：性能表、玉掛け用具の重さ'],
+   ['案2 遠い位置の据付を避ける','R=22m付近で吊るのはジュゴンブロック（1.84t）だけにし、スカラブロックは近い半径で据えられる順番・据付位置にする。','確認：据付の順番']]},
+];
+function renderIssues(on){
+  const box=$('issues');if(!box)return;
+  const n=ISSUES.filter(i=>on[i.id]).length,sum=$('issueSum');
+  sum.hidden=!n;if(n)sum.innerHTML=`<b>注意：この日に関係する点が${n}件</b><br>${ISSUES.filter(i=>on[i.id]).map(i=>'・'+i.t).join('<br>')}<br><a href="#issuesCard" style="color:inherit">改善案を見る ↓</a>`;
+  box.innerHTML=ISSUES.map(i=>`<details class="iss${on[i.id]?' on':''}"${on[i.id]?' open':''}><summary>${on[i.id]?'<span class="pill">この日に関係</span>':''}${i.t}</summary><p>${i.why}</p><ol>${i.fix.map(f=>`<li><b>${f[0]}</b><br>${f[1]}<span class="chk">${f[2]}</span></li>`).join('')}</ol></details>`).join('');
+}
 let craneTarget=null,craneInit=false,craneState=null,ringR=0;
 function craneDepartDay(){for(let d=ACT.kasetsuTekkyo.s;d<=NDAYS;d++){if(!isOff(dateOf(d)))return d;}return NDAYS;}
 function craneArriveDay(){for(let d=ACT.tekkyo.s;d<=NDAYS;d++){if(!isOff(dateOf(d))&&prog('kasetsu',d)>=0.38)return d;}return ACT.tekkyo.s;}const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -673,9 +708,7 @@ function update(day){
   // 干渉の注意
   const padOn=between('kasetsu',0.3,'kasetsuTekkyo',0.75)(day);
   const clash=padOn&&(blocks.scara.some(b=>b.s>19.4&&b.d<7.4&&prog('hifuku',day)>=b.kIn)||prog('namikaeshi',day)>0);
-  const wb=$('warnBox');
-  if(clash){wb.hidden=false;wb.innerHTML='<b>注意：</b>仮設工平面図のクレーン足場（SP-19.4〜-33、波返前面から陸側2.6m〜海側7.4m）が、スカラブロック上段と波返の位置に重なっています。足場を残したままでは、SP-19.4より先の上段ブロックと波返が施工できません。足場の位置・撤去の時期を確認してください。';}
-  else wb.hidden=true;
+  renderIssues({pad:clash,demob:day>=ACT.namikaeshi.s,weight:!!(craneState&&craneState.k==='work'&&craneTarget&&craneTarget.ton>2)});
   // 工程表の今日線
   drawRing();
   const g=$('gNow');if(g){const x=$('gantt')._x(day);g.setAttribute('x1',x);g.setAttribute('x2',x);}
