@@ -380,6 +380,24 @@ class Genba3dTest extends TestCase
         }
     }
 
+    public function test_kikonai_has_the_4d_construction_tab(): void
+    {
+        $site = 'kikonai-kyukeisha';
+        $this->assertFileExists(resource_path('genba3d/'.config("genba3d.sites.{$site}.pages.4d.file")));
+
+        $this->withSession(['login_user_id' => 1])
+            ->get(route('genba3d.page', ['site' => $site, 'page' => '4d']))
+            ->assertOk()
+            ->assertSee('4D施工');
+
+        $this->withSession(['login_user_id' => 1])
+            ->get(route('genba3d.page.raw', ['site' => $site, 'page' => '4d']))
+            ->assertOk()
+            ->assertHeader('X-Frame-Options', 'SAMEORIGIN')
+            ->assertSee('<html lang="ja" data-theme="light">', false)
+            ->assertSee('木古内漁港海岸 4D施工モデル');
+    }
+
     public function test_unknown_extra_page_is_not_found(): void
     {
         foreach (['genba3d.page', 'genba3d.page.raw'] as $name) {

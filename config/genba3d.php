@@ -254,6 +254,13 @@ return [
             'summary' => '木古内漁港海岸 道単局部改良工事（補正）外。緩傾斜護岸 SP−12.0〜−28.0（L=16.0m）。波返工13m³、スカラブロック2t 90個、ホロースケヤー1t 98個（据付72・仮置26）、基礎捨石136m³、消波ブロック ジュゴン2t 136個（新材65・再設置71）。',
             'file' => 'kikonai-kyukeisha.html',
             'schedule_file' => 'kikonai-kyukeisha-kotei.html',
+            'pages' => [
+                '4d' => [
+                    'label' => '4D施工',
+                    'note' => '施工計画書の計画工程表（令和8年12月10日〜令和9年3月23日）にあわせて、日ごとの施工状況を3Dで見られます。標準断面図・ブロック平面図・ブロック撤去平面図・仮設工平面図から組み立てた概略モデルで、地盤・撤去前の既設ブロック・仮置場の位置などは推定です。',
+                    'file' => 'kikonai-kyukeisha-4d.html',
+                ],
+            ],
             'knowledge_file' => 'kikonai-kyukeisha.md',
         ],
     ],
