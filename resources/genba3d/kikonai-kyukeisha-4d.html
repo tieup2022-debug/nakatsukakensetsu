@@ -275,11 +275,13 @@ const renderer=new THREE.WebGLRenderer({canvas:cv,antialias:true});
 renderer.setPixelRatio(Math.min(2,window.devicePixelRatio||1));
 renderer.localClippingEnabled=true;
 const scene=new THREE.Scene();
+// 模型座標（X=−SP、Y=標高、Z=海側距離）を、現場3D（平面図の向き）と同じ左右になるよう Z を反転して置く
+const world=new THREE.Group();world.scale.z=-1;scene.add(world);world.updateMatrixWorld(true);
 const camera=new THREE.PerspectiveCamera(40,1,0.3,2000);
 const controls=new THREE.OrbitControls(camera,cv);
 controls.enableDamping=true; controls.maxPolarAngle=Math.PI*0.495;
 scene.add(new THREE.HemisphereLight(0xffffff,0x8a8070,0.75));
-const sun=new THREE.DirectionalLight(0xffffff,0.75); sun.position.set(-40,80,70); scene.add(sun);
+const sun=new THREE.DirectionalLight(0xffffff,0.75); sun.position.set(-40,80,-70); scene.add(sun);
 const clipPlane=new THREE.Plane(new THREE.Vector3(-1,0,0),20);
 const CLIP=[];
 function mat(color,opt={}){const m=new THREE.MeshLambertMaterial(Object.assign({color,side:THREE.DoubleSide,clippingPlanes:CLIP},opt));m.userData.baseOpacity=opt.opacity??1;return m;}
@@ -294,7 +296,7 @@ const M={
 };
 const ghostable=['scara','hollow','jugonNew','jugonOld','rip','conc','base','apron','old','oldDark'];
 const groups={};
-['new','old','ground','water','temp','yard','labels','radius'].forEach(k=>{groups[k]=new THREE.Group();scene.add(groups[k]);});
+['new','old','ground','water','temp','yard','labels','radius'].forEach(k=>{groups[k]=new THREE.Group();world.add(groups[k]);});
 const all=[]; // {obj, show(day)->bool, ...}
 const pickables=[];
 
@@ -618,7 +620,7 @@ function cranePose(snap){
   derrick.rotation.z=Math.atan2(vy,vx)-Math.PI/2;
   dBar.scale.y=len*0.6;dBar.position.y=len*0.3;dRod.scale.y=len*0.5;dRod.position.y=len*0.75;
   craneG.updateMatrixWorld(true);
-  const tip=boomHead.localToWorld(new THREE.Vector3(0.5,-0.5,0));
+  const tip=world.worldToLocal(boomHead.localToWorld(new THREE.Vector3(0.5,-0.5,0)));
   const t=crPose.tgt;
   const hookTop=t?t.z+0.6+2.4:tip.y-1.6;
   hookG.position.set(tip.x,hookTop,tip.z);hookG.rotation.y=crPose.yaw;
@@ -639,7 +641,7 @@ function buildRadius(){groups.radius.clear();
   groups.radius.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),new THREE.LineDashedMaterial({color:c,dashSize:1,gapSize:0.6})).computeLineDistances());});}
 buildRadius();groups.radius.visible=false;
 // 今の計画のクレーン位置（案を見ているときに薄く重ねる）
-const ghostG=new THREE.Group();scene.add(ghostG);ghostG.visible=false;
+const ghostG=new THREE.Group();world.add(ghostG);ghostG.visible=false;
 {const gmP=new THREE.MeshBasicMaterial({color:0xb08a3e,transparent:true,opacity:0.22,depthWrite:false,side:THREE.DoubleSide});
  const gmC=new THREE.MeshBasicMaterial({color:0xf0b91c,transparent:true,opacity:0.3,depthWrite:false});
  const gp=extrude(padPoly,19.4,33,gmP);ghostG.add(gp);
@@ -687,7 +689,7 @@ function setCrane(ce){
 }
 
 // ---------- 断面のキャップ（切り口の塗り） ----------
-const capGroup=new THREE.Group();scene.add(capGroup);
+const capGroup=new THREE.Group();world.add(capGroup);
 function rebuildCaps(day,sCut){
   capGroup.clear();
   if(!secOn.checked)return;
@@ -927,12 +929,12 @@ function showInfo(info,hit){
   if(info.spec)h+=`<dt>仕様</dt><dd>${info.spec}</dd>`;
   if(a)h+=`<dt>工程</dt><dd>${a.name}<br><span class="num">${fmt(dateOf(a.s))}〜${fmt(dateOf(a.e))}</span></dd>`;
   if(info.bref&&info.bref.ton){const c=craneForAct(info.bref.act);const R=Math.hypot(info.bref.s-c.pos.s,info.bref.d-c.pos.d);h+=`<dt>作業半径</dt><dd><span class="num">R=${R.toFixed(1)}m</span>（${CRANE_T[c.type].name}の旋回中心から。吊荷 約${info.bref.ton}t ＋吊具）</dd>`;}
-  if(hit){const p=hit.point;h+=`<dt>位置</dt><dd class="num">SP${(-p.x).toFixed(1)}　海側${p.z.toFixed(1)}m　${p.y>=0?'+':''}${p.y.toFixed(2)}</dd>`;}
+  if(hit){const p=hit.point;h+=`<dt>位置</dt><dd class="num">SP${(-p.x).toFixed(1)}　海側${(-p.z).toFixed(1)}m　${p.y>=0?'+':''}${p.y.toFixed(2)}</dd>`;}
   h+=`<dt>出典</dt><dd>${info.src}</dd></dl>`;$('info').innerHTML=h;}
 
 // 視点
-function view(pos,tgt){camera.position.set(...pos);controls.target.set(...tgt);controls.update();}
-const V={crane:()=>view([crane.s+16,crane.z+9,crane.d+20],[crane.s-2,crane.z+3,crane.d+2]),all:()=>view([-12,34,62],[22,1,4]),sea:()=>view([18,8,48],[18,2,6]),top:()=>view([22,85,6.1],[22,0,6]),
+function view(pos,tgt){camera.position.set(pos[0],pos[1],-pos[2]);controls.target.set(tgt[0],tgt[1],-tgt[2]);controls.update();}
+const V={crane:()=>view([crane.s+16,crane.z+9,crane.d+20],[crane.s-2,crane.z+3,crane.d+2]),all:()=>view([-12,34,62],[22,1,4]),sea:()=>view([18,8,48],[18,2,6]),top:()=>view([22,85,5.9],[22,0,6]),
   sec:()=>{if(!secOn.checked){secOn.checked=true;applySec();}const s=+secS.value;view([s+34,3.5,7],[s,2,7]);},yard:()=>view([YARD.s-2,22,YARD.d+26],[YARD.s+14,1,YARD.d-6])};
 $('vAll').onclick=V.all;$('vSea').onclick=V.sea;$('vTop').onclick=V.top;$('vSec').onclick=V.sec;$('vYard').onclick=V.yard;$('vCrane').onclick=V.crane;
 V.all();
