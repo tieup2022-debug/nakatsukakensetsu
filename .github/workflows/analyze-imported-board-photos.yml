@@ -1,0 +1,45 @@
+name: Analyze imported board photos (December 18)
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: '12月18日取り込みの291枚：確認 / 1枚テスト / 残りを予約'
+        type: choice
+        options: [status, sample, queue]
+        default: status
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: board-import-analysis-20261218
+  cancel-in-progress: false
+
+jobs:
+  analyze:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.XSERVER_SSH_KEY }}
+      - name: Check import and analyze only the selected batch
+        env:
+          SERVER: ${{ secrets.XSERVER_HOST }}
+          PORT: ${{ secrets.XSERVER_PORT }}
+          REMOTE_USER: ${{ secrets.XSERVER_USER }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+          [[ "$MODE" =~ ^(status|sample|queue)$ ]]
+          mkdir -p ~/.ssh
+          ssh-keyscan -p "$PORT" "$SERVER" >> ~/.ssh/known_hosts
+          ssh -p "$PORT" "$REMOTE_USER@$SERVER" bash -s -- "$MODE" <<'REMOTE'
+          set -euo pipefail
+          cd '${{ secrets.XSERVER_DEPLOY_PATH }}'
+          /opt/php-8.3/bin/php artisan board:imported-image-analysis \
+            '2026-12-18 07:09:00' '2026-12-18 07:23:00' 291 --mode="$1"
+          REMOTE

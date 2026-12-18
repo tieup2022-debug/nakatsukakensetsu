@@ -79,6 +79,42 @@ class BoardImageAnalysisTest extends TestCase
         Http::assertSentCount(1);
     }
 
+    public function test_imported_batch_requires_exact_count_and_sample_and_excludes_newer_and_native_photos(): void
+    {
+        config(['app.timezone' => 'Asia/Tokyo']);
+        Http::fake(['https://api.openai.test/v1/responses' => Http::response($this->responsePayload())]);
+        $ids = [];
+        foreach (['16:09:00', '16:22:59', '16:23:00', '16:11:00', '16:08:59'] as $i => $time) {
+            $name = "photo-$i.jpg";
+            $id = $this->insertImageAttachment('unprocessed', $name);
+            $ids[] = $id;
+            $path = "board/1/legacy/000000000000014/$name";
+            Storage::disk('local')->move("board/test/$name", $path);
+            DB::table('t_board_attachments')->where('id', $id)->update([
+                'legacy_id' => $i === 3 ? null : '000000000000014:00'.$i,
+                'path' => $path,
+                'created_at' => '2026-12-18 '.$time,
+            ]);
+        }
+        $run = fn ($mode, $expected = 2) => $this->artisan('board:imported-image-analysis', [
+            'start' => '2026-12-18 07:09:00', 'end' => '2026-12-18 07:23:00',
+            'expected' => $expected, '--mode' => $mode,
+        ]);
+        $run('sample', 1)->assertFailed();
+        $run('queue')->assertFailed();
+        $run('status')->assertSuccessful();
+        Http::assertNothingSent();
+        $run('sample')->assertSuccessful();
+        $run('sample')->assertSuccessful();
+        $run('queue')->expectsOutput('新規解析待ち 1枚')->assertSuccessful();
+        $run('queue')->expectsOutput('新規解析待ち 0枚')->assertSuccessful();
+        Http::assertSentCount(1);
+        $this->artisan('board:analyze-images')->assertSuccessful();
+        Http::assertSentCount(2);
+        $this->assertSame(['completed', 'completed', 'unprocessed', 'unprocessed', 'unprocessed'],
+            DB::table('t_board_attachments')->whereIn('id', $ids)->orderBy('id')->pluck('ai_analysis_status')->all());
+    }
+
     private function insertImageAttachment(string $status = 'pending', string $name = 'progress.jpg'): int
     {
         $image = UploadedFile::fake()->image($name, 1200, 900);
