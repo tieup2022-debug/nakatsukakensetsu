@@ -100,6 +100,47 @@ class HiWareBoardImportTest extends TestCase
         Storage::disk('local')->assertExists($attachment->path);
     }
 
+    public function test_photos_are_bounded_by_post_date_and_resumable_without_overwriting_dx(): void
+    {
+        $photo = ['index' => 2, 'original_name' => 'work.png', 'source_url' => 'http://intra.e-nakatsuka.com/cgi-bin/Board/ShowData.exe?work.png'];
+        $id = '000000000000014';
+        $entry = ['legacy_id' => $id, 'title' => '日報', 'last_activity_at' => '2026-12-25 01:00:00',
+            'detail_url' => 'http://intra.e-nakatsuka.com/cgi-bin/Board/wb_Threadcont.exe?board/gyomu.ini+g+'.$id.'+0'];
+        $record = $entry + [
+            'created_at' => '2026-12-01 00:00:00', 'body' => '旧本文', 'attachments' => [
+                ['index' => 1, 'original_name' => 'private.pdf'], $photo,
+            ],
+            'replies' => [
+                ['legacy_id' => '000000000000015', 'created_at' => '2026-12-24 23:59:59', 'attachments' => [$photo]],
+                ['legacy_id' => '000000000000016', 'created_at' => '2026-12-25 00:00:00', 'attachments' => [$photo]],
+            ],
+        ];
+        $importer = app(HiWareBoardImportService::class);
+        $importer->import(['body' => 'DX本文'] + $record, $this->exportRoot, skipAttachments: true);
+        $crawler = \Mockery::mock(\App\Services\HiWareBoardCrawler::class);
+        $crawler->shouldReceive('listPage')->times(3)->andReturn(['page' => 1, 'total_pages' => 1, 'threads' => [$entry]]);
+        $crawler->shouldReceive('thread')->twice()->andReturn($record);
+        $crawler->shouldReceive('download')->times(4)->andReturnUsing(function ($url, $file) {
+            File::ensureDirectoryExists(dirname($file));
+            file_put_contents($file, base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='));
+
+            return ['size' => filesize($file), 'mime_type' => 'application/octet-stream'];
+        });
+        $service = new \App\Services\HiWarePhotoSync($crawler, $importer);
+        $run = fn ($dry) => $service->run('2026-12-01', '2026-12-24', $dry, 3, fn ($line) => null);
+        $this->assertSame(2, $run(true)['images']);
+        $this->assertDatabaseCount('t_board_attachments', 0);
+        $this->assertSame(2, $run(false)['images']);
+        $this->assertSame(0, $run(false)['checked']);
+        $this->assertDatabaseCount('t_board_attachments', 2);
+        $this->assertDatabaseHas('t_board_threads', ['legacy_id' => $id, 'body' => 'DX本文']);
+        $this->assertDatabaseHas('t_board_attachments', ['legacy_id' => $id.':002', 'mime_type' => 'image/png']);
+        $this->assertDatabaseHas('t_board_attachments', ['legacy_id' => '000000000000015:002']);
+        foreach (DB::table('t_board_attachments')->pluck('path') as $file) {
+            Storage::disk('local')->assertExists($file);
+        }
+    }
+
     public function test_it_rejects_an_attachment_without_a_downloaded_path(): void
     {
         $record = [

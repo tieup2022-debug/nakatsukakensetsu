@@ -15,7 +15,7 @@ class HiWareBoardImportService
      * @param  array<string, mixed>  $record
      * @return array{thread_id:int,created:bool,replies:int,attachments:int}
      */
-    public function import(array $record, string $exportRoot, bool $skipAttachments = false): array
+    public function import(array $record, string $exportRoot, bool $skipAttachments = false, bool $preserveExisting = false): array
     {
         $legacyId = (string) ($record['legacy_id'] ?? '');
         if (! preg_match('/^\d{15}$/', $legacyId) || trim((string) ($record['title'] ?? '')) === '') {
@@ -42,7 +42,9 @@ class HiWareBoardImportService
             ];
 
             if ($existing) {
-                DB::table('t_board_threads')->where('id', $existing->id)->update($threadValues);
+                if (! $preserveExisting) {
+                    DB::table('t_board_threads')->where('id', $existing->id)->update($threadValues);
+                }
                 $threadId = (int) $existing->id;
             } else {
                 $threadId = (int) DB::table('t_board_threads')->insertGetId($threadValues);
@@ -82,7 +84,12 @@ class HiWareBoardImportService
                 ];
                 $existingReply = DB::table('t_board_replies')->where('legacy_id', $replyLegacyId)->first();
                 if ($existingReply) {
-                    DB::table('t_board_replies')->where('id', $existingReply->id)->update($replyValues);
+                    if ($preserveExisting && (int) $existingReply->thread_id !== $threadId) {
+                        throw new RuntimeException('旧返信の親投稿が一致しません。');
+                    }
+                    if (! $preserveExisting) {
+                        DB::table('t_board_replies')->where('id', $existingReply->id)->update($replyValues);
+                    }
                     $replyId = (int) $existingReply->id;
                 } else {
                     $replyId = (int) DB::table('t_board_replies')->insertGetId($replyValues);

@@ -21,6 +21,11 @@ on:
         required: false
         default: false
         type: boolean
+      photos_only:
+        description: '工務会議用の写真補完だけ実行（12/25正午まで）'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -60,6 +65,7 @@ jobs:
           HIWARE_PASSWORD: ${{ secrets.HIWARE_PASSWORD }}
           TARGET_DATE: ${{ inputs.date || '' }}
           DRY_RUN: ${{ inputs.dry_run || false }}
+          PHOTOS_ONLY: ${{ inputs.photos_only || false }}
         run: |
           set -euo pipefail
 
@@ -88,12 +94,13 @@ jobs:
             "$REMOTE_PASSWORD_FILE" \
             "$USER_B64" \
             "$DATE_ARG" \
-            "$DRY_ARG" <<'REMOTE_SCRIPT'
+            "$DRY_ARG" "$PHOTOS_ONLY" <<'REMOTE_SCRIPT'
           set -euo pipefail
           PASSWORD_FILE="$1"
           USER_B64="$2"
           TARGET_DATE="${3:-auto}"
           DRY_RUN="${4:-false}"
+          PHOTOS_ONLY="${5:-false}"
           HIWARE_USER=$(printf '%s' "$USER_B64" | base64 -d)
 
           cd '${{ secrets.XSERVER_DEPLOY_PATH }}'
@@ -109,5 +116,21 @@ jobs:
             SYNC_ARGS+=(--dry-run)
           fi
 
+          # 工務会議前まで。対象日は投稿・返信ごとに判定する。
+          NOW_JST=$(TZ=Asia/Tokyo date +%Y%m%d%H)
+          if [ "$NOW_JST" -ge 2026121800 ] && [ "$NOW_JST" -lt 2026122512 ] && [ -f app/Services/HiWarePhotoSync.php ]; then
+            SYNC_ARGS+=(--photos-from=2026-12-01 --photos-until=2026-12-24)
+            if [ "$PHOTOS_ONLY" = 'true' ]; then
+              SYNC_ARGS+=(--skip-board --skip-schedule --skip-summary)
+            fi
+            if [ "$DRY_RUN" = 'true' ]; then
+              SYNC_ARGS+=(--photo-limit=3)
+            else
+              SYNC_ARGS+=(--photo-limit=100)
+            fi
+          elif [ "$PHOTOS_ONLY" = 'true' ]; then
+            echo "::error::写真同期の対象期間外です。"
+            exit 1
+          fi
           /opt/php-8.3/bin/php artisan "${SYNC_ARGS[@]}"
           REMOTE_SCRIPT

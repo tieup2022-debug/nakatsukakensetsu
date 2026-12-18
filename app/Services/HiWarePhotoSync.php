@@ -1,0 +1,167 @@
+<?php
+
+namespace App\Services;
+
+use App\Exceptions\HiWareAuthenticationException;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Storage;
+use RuntimeException;
+
+class HiWarePhotoSync
+{
+    public function __construct(
+        private HiWareBoardCrawler $crawler,
+        private HiWareBoardImportService $importer,
+    ) {}
+
+    /** @return array{listed:int,checked:int,remaining:int,images:int,errors:int} */
+    public function run(string $from, string $until, bool $dryRun, int $limit, callable $log): array
+    {
+        $disk = Storage::disk('local');
+        $prefix = "hiware-photo-sync/$from-$until";
+        $start = time();
+        $items = [];
+        for ($page = 1; $page <= 40; $page++) {
+            $list = $this->crawler->listPage($page);
+            $log("写真同期 一覧 {$page} : ".count($list['threads']).'件');
+            if (empty($list['threads']) || (int) $list['page'] !== $page) {
+                throw new RuntimeException("旧掲示板の一覧 {$page} を確認できません。");
+            }
+            $older = true;
+            foreach ($list['threads'] as $item) {
+                $stamp = $item['last_activity_at'] ?? '';
+                if ($stamp !== '' && substr($stamp, 0, 10) < $from) {
+                    continue;
+                }
+                $older = false;
+                $id = $item['legacy_id'];
+                if (! preg_match('/^\d{15}$/D', $id)) {
+                    throw new RuntimeException('不正な投稿番号です。');
+                }
+                $items[$id] = $item;
+            }
+            if ($older || ($list['total_pages'] > 0 && $page >= $list['total_pages'])) {
+                break;
+            }
+            if ($page === 40) {
+                throw new RuntimeException('取得範囲が上限を超えました。日付と一覧の並び順を確認してください。');
+            }
+        }
+        $queue = [];
+        foreach ($items as $id => $item) {
+            $stamp = $item['last_activity_at'] ?? '';
+            if ($stamp !== '' && $disk->get("$prefix/$id.txt") === $stamp) {
+                continue;
+            }
+            $queue[$id] = $item;
+        }
+        $listed = count($items);
+        $remaining = count($queue);
+        $log("写真同期 $from ～ $until : 一覧対象 {$listed}件 / 未確認 {$remaining}件");
+        $checked = $images = $errors = 0;
+        foreach ($queue as $id => $item) {
+            if ($checked + $errors >= $limit || time() - $start > 540) {
+                break;
+            }
+            $root = $disk->path("$prefix/tmp-".bin2hex(random_bytes(12)));
+            try {
+                $record = $this->crawler->thread($this->source($item['detail_url']));
+                if ($record['legacy_id'] !== (string) $id) {
+                    throw new RuntimeException('旧投稿番号の不一致');
+                }
+                $record['title'] = $record['title'] ?: $item['title'];
+                $record['last_activity_at'] = $item['last_activity_at'] ?? null;
+                $record['legacy_like_count'] = $item['legacy_like_count'] ?? 0;
+                $record['attachments'] = $this->missing($record, $root, $from, $until);
+                $count = count($record['attachments']);
+                $replies = [];
+                foreach ($record['replies'] as $reply) {
+                    $reply['attachments'] = $this->missing($reply, $root, $from, $until);
+                    if ($reply['attachments'] || ($reply['created_at'] ?? '') >= $from && substr($reply['created_at'], 0, 10) <= $until) {
+                        $replies[] = $reply;
+                        $count += count($reply['attachments']);
+                    }
+                }
+                $record['replies'] = $replies;
+                if (! $dryRun) {
+                    if ($count) {
+                        $result = $this->importer->import($record, $root, preserveExisting: true);
+                        $count = $result['attachments'];
+                    }
+                    if (! empty($item['last_activity_at']) && ! $disk->put("$prefix/$id.txt", $item['last_activity_at'])) {
+                        throw new RuntimeException('同期記録を保存できません。');
+                    }
+                }
+                $images += $count;
+                $checked++;
+                $remaining--;
+                if ($checked % 10 === 0 || $count > 0) {
+                    $log("確認 {$checked}件 / 写真 {$images}枚 / 残り {$remaining}件");
+                }
+            } catch (HiWareAuthenticationException $e) {
+                throw $e;
+            } catch (\Throwable $e) {
+                $errors++;
+                $reason = get_class($e) === RuntimeException::class ? explode(':', $e->getMessage())[0] : get_class($e);
+                $log("写真同期失敗 {$id} : ".$reason);
+                if ($errors >= 5) {
+                    break;
+                }
+            } finally {
+                File::deleteDirectory($root);
+            }
+        }
+
+        return compact('listed', 'checked', 'remaining', 'images', 'errors');
+    }
+
+    private function source(string $url): string
+    {
+        if (! preg_match('~^http://intra\.e-nakatsuka\.com/cgi-bin/(?:board/)?(?:wb_Thread(?:cont|content|list)|ShowData)\.exe\?~i', $url)) {
+            throw new RuntimeException('対象外の取得先です。');
+        }
+
+        return $url;
+    }
+
+    private function missing(array $post, string $root, string $from, string $until): array
+    {
+        if (empty($post['attachments'])) {
+            return [];
+        }
+        $day = substr($post['created_at'] ?? '', 0, 10);
+        if ($day === '' || ! preg_match('/^\d{15}$/D', $post['legacy_id'])) {
+            throw new RuntimeException('添付元の日時・投稿番号が不明です。');
+        }
+        if ($day < $from || $day > $until) {
+            return [];
+        }
+        $photos = [];
+        foreach ($post['attachments'] as $a) {
+            $ext = strtolower(pathinfo($a['original_name'], PATHINFO_EXTENSION));
+            if (! in_array($ext, ['jpg', 'jpeg', 'png', 'gif', 'webp', ''], true)) {
+                continue;
+            }
+            $key = sprintf('%s:%03d', $post['legacy_id'], $a['index']);
+            if (DB::table('t_board_attachments')->where('legacy_id', $key)->exists()) {
+                continue;
+            }
+            $a['path'] = str_replace(':', '-', $key);
+            $file = $root.'/'.$a['path'];
+            $this->crawler->download($this->source($a['source_url']), $file);
+            $info = @getimagesize($file);
+            if (! in_array($info['mime'] ?? '', ['image/jpeg', 'image/png', 'image/gif', 'image/webp'], true)) {
+                if ($ext === '') {
+                    continue;
+                }
+                throw new RuntimeException('画像データが不正です。');
+            }
+            $a['mime_type'] = $info['mime'];
+            $a['size'] = filesize($file);
+            $photos[] = $a;
+        }
+
+        return $photos;
+    }
+}

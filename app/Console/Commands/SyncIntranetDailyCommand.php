@@ -6,6 +6,7 @@ use App\Exceptions\HiWareAuthenticationException;
 use App\Services\DailyDashboardService;
 use App\Services\HiWareBoardCrawler;
 use App\Services\HiWareBoardImportService;
+use App\Services\HiWarePhotoSync;
 use App\Services\HiWareScheduleParser;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -27,6 +28,9 @@ class SyncIntranetDailyCommand extends Command
                             {--skip-board : 掲示板同期をスキップ}
                             {--skip-schedule : 事務所予定表の同期をスキップ}
                             {--skip-summary : ダッシュボードサマリー再生成をスキップ}
+                            {--photos-from= : 写真を補完する開始日（YYYY-MM-DD）}
+                            {--photos-until= : 写真を補完する終了日（YYYY-MM-DD）}
+                            {--photo-limit=50 : 一回に写真の有無を確認する投稿数}
                             {--dry-run : DB書き込みを行わず取得件数のみ確認}';
 
     protected $description = '旧Hi-WARE掲示板の最新投稿と事務所予定表を同期し、今日の現場ダッシュボードを更新します。';
@@ -41,8 +45,19 @@ class SyncIntranetDailyCommand extends Command
         $skipSchedule = (bool) $this->option('skip-schedule');
         $skipSummary = (bool) $this->option('skip-summary');
         $dryRun = (bool) $this->option('dry-run');
+        $from = (string) $this->option('photos-from');
+        $until = (string) $this->option('photos-until');
+        $photos = $from !== '' || $until !== '';
+        if ($photos && validator(['from' => $from, 'until' => $until], [
+            'from' => 'required|date_format:Y-m-d',
+            'until' => 'required|date_format:Y-m-d|after_or_equal:from',
+        ])->fails()) {
+            $this->error('写真の開始日と終了日を確認してください。');
 
-        if (! $skipBoard || ! $skipSchedule) {
+            return self::FAILURE;
+        }
+
+        if (! $skipBoard || ! $skipSchedule || $photos) {
             $user = trim((string) ($this->option('user') ?: config('daily_dashboard.sync.user', '')));
             try {
                 $password = $this->resolvePassword();
@@ -82,6 +97,16 @@ class SyncIntranetDailyCommand extends Command
 
             if (! $skipSummary && ! $dryRun) {
                 $this->refreshDashboardSummaries($dashboardService);
+            }
+
+            if ($photos) {
+                $sync = new HiWarePhotoSync($crawler, $importService);
+                $result = $sync->run($from, $until, $dryRun, max(1, min(500, (int) $this->option('photo-limit'))), fn ($line) => $this->line($line));
+                $this->info(sprintf('%s: 確認 %d件 / 写真 %d枚 / 残り %d件 / 失敗 %d件',
+                    $dryRun ? '写真検証のみ' : '写真追加', $result['checked'], $result['images'], $result['remaining'], $result['errors']));
+                if ($result['errors']) {
+                    return self::FAILURE;
+                }
             }
         } catch (HiWareAuthenticationException $e) {
             $this->error($e->getMessage());
