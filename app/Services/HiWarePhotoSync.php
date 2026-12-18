@@ -24,23 +24,46 @@ class HiWarePhotoSync
         $items = [];
         for ($page = 1; $page <= 40; $page++) {
             $list = $this->crawler->listPage($page);
-            $log("写真同期 一覧 {$page} : ".count($list['threads']).'件');
             if (empty($list['threads']) || (int) $list['page'] !== $page) {
                 throw new RuntimeException("旧掲示板の一覧 {$page} を確認できません。");
             }
-            $older = true;
+            $dated = $recent = 0;
+            $unknown = [];
             foreach ($list['threads'] as $item) {
-                $stamp = $item['last_activity_at'] ?? '';
-                if ($stamp !== '' && substr($stamp, 0, 10) < $from) {
-                    continue;
+                $stamp = $item['last_activity_at'] ?? $item['photo_activity_at'] ?? '';
+                if ($stamp !== '') {
+                    $dated++;
+                    if (substr($stamp, 0, 10) < $from) {
+                        continue;
+                    }
+                    $recent++;
+                } else {
+                    $unknown[] = $item;
                 }
-                $older = false;
                 $id = $item['legacy_id'];
                 if (! preg_match('/^\d{15}$/D', $id)) {
                     throw new RuntimeException('不正な投稿番号です。');
                 }
+                $item['stamp'] = $stamp ?: ($page === 1 ? 'recent-'.now('Asia/Tokyo')->format('Ymd') : 'history');
                 $items[$id] = $item;
             }
+            $older = $recent === 0;
+            // 一覧の更新日が空のときは先頭・中間・末尾の親記事と返信を確認。
+            // 境界ページの全投稿は下の処理で１件ずつ判定する。
+            if ($older && $unknown) {
+                foreach (array_unique([0, intdiv(count($unknown), 2), count($unknown) - 1]) as $n) {
+                    $sample = $this->crawler->thread($this->source($unknown[$n]['detail_url']));
+                    $latest = max(array_column([$sample, ...$sample['replies']], 'created_at'));
+                    if (! $latest) {
+                        throw new RuntimeException('詳細の投稿日時を判定できません。');
+                    }
+                    if (substr($latest, 0, 10) >= $from) {
+                        $older = false;
+                        break;
+                    }
+                }
+            }
+            $log("写真同期 一覧 {$page} : 日時あり {$dated}件 / 期間内または以降 {$recent}件 / 詳細判定 ".count($unknown).'件');
             if ($older || ($list['total_pages'] > 0 && $page >= $list['total_pages'])) {
                 break;
             }
@@ -50,7 +73,7 @@ class HiWarePhotoSync
         }
         $queue = [];
         foreach ($items as $id => $item) {
-            $stamp = $item['last_activity_at'] ?? '';
+            $stamp = $item['stamp'];
             if ($stamp !== '' && $disk->get("$prefix/$id.txt") === $stamp) {
                 continue;
             }
@@ -89,7 +112,7 @@ class HiWarePhotoSync
                         $result = $this->importer->import($record, $root, preserveExisting: true);
                         $count = $result['attachments'];
                     }
-                    if (! empty($item['last_activity_at']) && ! $disk->put("$prefix/$id.txt", $item['last_activity_at'])) {
+                    if (! $disk->put("$prefix/$id.txt", $item['stamp'])) {
                         throw new RuntimeException('同期記録を保存できません。');
                     }
                 }

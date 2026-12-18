@@ -55,6 +55,7 @@ class HiWareBoardParser
                 'view_count' => $viewCount,
                 'legacy_like_count' => $likeCount,
                 'last_activity_at' => isset($cells[2]) ? $this->parseLegacyDate($this->flatText($cells[2])) : null,
+                'photo_activity_at' => $this->parseLegacyDate($rowText),
                 'detail_url' => $this->absoluteUrl($href),
             ];
         }

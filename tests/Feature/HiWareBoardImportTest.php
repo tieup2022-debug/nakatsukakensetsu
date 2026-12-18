@@ -141,6 +141,25 @@ class HiWareBoardImportTest extends TestCase
         }
     }
 
+    public function test_missing_list_dates_use_reply_dates_and_stop_on_older_page(): void
+    {
+        $crawler = \Mockery::mock(\App\Services\HiWareBoardCrawler::class);
+        foreach ([1 => '2026-12-24', 2 => '2026-11-28'] as $page => $day) {
+            $id = sprintf('%015d', $page);
+            $url = 'http://intra.e-nakatsuka.com/cgi-bin/Board/wb_Threadcont.exe?board/gyomu.ini+g+'.$id.'+0';
+            $entry = ['legacy_id' => $id, 'title' => '日報', 'detail_url' => $url, 'last_activity_at' => null];
+            $crawler->shouldReceive('listPage')->with($page)->once()->andReturn(['page' => $page, 'total_pages' => 999, 'threads' => [$entry]]);
+            $crawler->shouldReceive('thread')->with($url)->twice()->andReturn($entry + [
+                'created_at' => '2026-11-20 10:00:00',
+                'replies' => [['created_at' => $day.' 10:00:00']],
+            ]);
+        }
+        $service = new \App\Services\HiWarePhotoSync($crawler, app(HiWareBoardImportService::class));
+        $result = $service->run('2026-12-01', '2026-12-24', true, 5, fn ($line) => null);
+        $this->assertSame(2, $result['checked']);
+        $this->assertSame(0, $result['errors']);
+    }
+
     public function test_it_rejects_an_attachment_without_a_downloaded_path(): void
     {
         $record = [
