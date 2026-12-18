@@ -104,6 +104,13 @@ class BoardImageAnalysisTest extends TestCase
         $run('queue')->assertFailed();
         $run('status')->assertSuccessful();
         Http::assertNothingSent();
+        DB::table('t_board_attachments')->whereIn('id', [$ids[0], $ids[2]])->update([
+            'ai_analysis_status' => 'retry', 'ai_analysis_attempts' => 1,
+            'ai_analysis_error' => 'HTTP request returned status code 401: Incorrect API key provided: test',
+        ]);
+        $run('hold-auth')->expectsOutput('認証エラー分類 invalid_key / 自動再試行停止 1枚')->assertSuccessful();
+        $this->assertDatabaseHas('t_board_attachments', ['id' => $ids[2], 'ai_analysis_status' => 'retry']);
+        DB::table('t_board_attachments')->where('id', $ids[2])->update(['ai_analysis_status' => 'unprocessed']);
         $run('sample')->assertSuccessful();
         $run('sample')->assertSuccessful();
         $run('queue')->expectsOutput('新規解析待ち 1枚')->assertSuccessful();

@@ -13,7 +13,7 @@ class ImportedBoardImageAnalysisCommand extends Command
         {start : 取り込み開始日時 UTC (Y-m-d H:i:s)}
         {end : 取り込み終了日時 UTC、未満 (Y-m-d H:i:s)}
         {expected : 対象の総枚数}
-        {--mode=status : status / sample / queue}';
+        {--mode=status : status / sample / queue / hold-auth}';
 
     protected $description = '取り込み日時と件数を照合し、旧掲示板の未解析画像のみを通常の解析待ちに追加します。';
 
@@ -21,7 +21,7 @@ class ImportedBoardImageAnalysisCommand extends Command
     {
         $args = $this->arguments();
         $mode = $this->option('mode');
-        if (! in_array($mode, ['status', 'sample', 'queue'], true) || validator($args, [
+        if (! in_array($mode, ['status', 'sample', 'queue', 'hold-auth'], true) || validator($args, [
             'start' => 'required|date_format:Y-m-d H:i:s',
             'end' => 'required|date_format:Y-m-d H:i:s|after:start',
             'expected' => 'required|integer|min:1|max:500',
@@ -55,6 +55,28 @@ class ImportedBoardImageAnalysisCommand extends Command
             return $searchable;
         };
         $searchable = $report();
+        if ($mode === 'hold-auth') {
+            // キー断片を含む可能性があるため、APIの応答本文はログに出さない。
+            $rows = (clone $target)->where('ai_analysis_status', 'retry')
+                ->whereNull('ai_analyzed_at')->whereNull('ai_search_text')
+                ->where('ai_analysis_error', 'like', '%status code 401%');
+            $message = strtolower((string) (clone $rows)->value('ai_analysis_error'));
+            $reason = match (true) {
+                str_contains($message, 'incorrect api key'), str_contains($message, 'invalid_api_key') => 'invalid_key',
+                str_contains($message, 'deactivated') => 'deactivated',
+                str_contains($message, 'organization') => 'organization',
+                str_contains($message, 'ip not authorized') => 'ip_restricted',
+                default => 'unknown',
+            };
+            $count = $rows->update([
+                'ai_analysis_status' => 'unprocessed', 'ai_analysis_error' => null,
+                'ai_analysis_attempts' => 0, 'ai_next_attempt_at' => null, 'updated_at' => now(),
+            ]);
+            $this->info("認証エラー分類 {$reason} / 自動再試行停止 {$count}枚");
+            $report();
+
+            return self::SUCCESS;
+        }
         if ($mode === 'status') {
             return self::SUCCESS;
         }

@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: '12月18日取り込みの291枚：確認 / 1枚テスト / 残りを予約'
+        description: '12月18日取り込みの291枚：確認 / 1枚テスト / 残りを予約 / 認証エラーの自動再試行停止'
         type: choice
-        options: [status, sample, queue]
+        options: [status, sample, queue, hold-auth]
         default: status
         required: true
 
@@ -34,7 +34,7 @@ jobs:
           MODE: ${{ inputs.mode }}
         run: |
           set -euo pipefail
-          [[ "$MODE" =~ ^(status|sample|queue)$ ]]
+          [[ "$MODE" =~ ^(status|sample|queue|hold-auth)$ ]]
           mkdir -p ~/.ssh
           ssh-keyscan -p "$PORT" "$SERVER" >> ~/.ssh/known_hosts
           ssh -p "$PORT" "$REMOTE_USER@$SERVER" bash -s -- "$MODE" <<'REMOTE'
