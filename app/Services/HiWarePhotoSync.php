@@ -20,6 +20,7 @@ class HiWarePhotoSync
     {
         $disk = Storage::disk('local');
         $prefix = "hiware-photo-sync/$from-$until";
+        $today = now('Asia/Tokyo')->toDateString();
         $start = time();
         $items = [];
         for ($page = 1; $page <= 40; $page++) {
@@ -44,7 +45,9 @@ class HiWarePhotoSync
                 if (! preg_match('/^\d{15}$/D', $id)) {
                     throw new RuntimeException('不正な投稿番号です。');
                 }
-                $item['stamp'] = $stamp ?: ($page === 1 ? 'recent-'.now('Asia/Tokyo')->format('Ymd') : 'history');
+                // 一覧の更新日を取得できない場合は、終了日を過ぎてから全件を再確認。
+                // 当日中に追加された返信写真も拾い、既存画像はダウンロードしない。
+                $item['stamp'] = $stamp ?: ($today > $until ? 'final' : ($page === 1 ? 'recent-'.str_replace('-', '', $today) : 'history'));
                 $items[$id] = $item;
             }
             $older = $recent === 0;
@@ -146,6 +149,27 @@ class HiWarePhotoSync
         }
 
         return $url;
+    }
+
+    /** 画面と同じ日付検索を行い、旧掲示板画像の保存状態を確認する。個人名やファイル名は出力しない。 */
+    public function verifyGallery(string $from, string $until, callable $log): bool
+    {
+        $gallery = app(BoardService::class)->paginateImages(null, null, $from, $until, 2000);
+        $ids = $gallery->getCollection()->pluck('id');
+        $photos = DB::table('t_board_attachments')->whereIn('id', $ids)->whereNotNull('legacy_id')
+            ->get(['path', 'disk', 'size']);
+        $bad = 0;
+        foreach ($photos as $photo) {
+            $path = Storage::disk($photo->disk)->path($photo->path);
+            if (! is_readable($path) || filesize($path) !== (int) $photo->size || ! @getimagesize($path)) {
+                $bad++;
+            }
+        }
+        $last = substr($gallery->items()[0]->posted_at ?? '', 0, 10);
+        $log(sprintf('DX画像一覧 %d枚 / 最新投稿日 %s / intra検証 %d枚 / 読取異常 %d枚',
+            $gallery->total(), $last ?: 'なし', $photos->count(), $bad));
+
+        return $bad === 0 && $gallery->total() === $ids->count();
     }
 
     private function missing(array $post, string $root, string $from, string $until): array

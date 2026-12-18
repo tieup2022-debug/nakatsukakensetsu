@@ -136,9 +136,15 @@ class HiWareBoardImportTest extends TestCase
         $this->assertDatabaseHas('t_board_threads', ['legacy_id' => $id, 'body' => 'DX本文']);
         $this->assertDatabaseHas('t_board_attachments', ['legacy_id' => $id.':002', 'mime_type' => 'image/png']);
         $this->assertDatabaseHas('t_board_attachments', ['legacy_id' => '000000000000015:002']);
+        (require database_path('migrations/2026_08_27_000001_add_ai_analysis_to_board_attachments.php'))->up();
+        $this->assertTrue($service->verifyGallery('2026-12-01', '2026-12-24', function ($line) {
+            $this->assertStringContainsString('DX画像一覧 2枚 / 最新投稿日 2026-12-24 / intra検証 2枚 / 読取異常 0枚', $line);
+        }));
         foreach (DB::table('t_board_attachments')->pluck('path') as $file) {
             Storage::disk('local')->assertExists($file);
         }
+        Storage::disk('local')->delete($file);
+        $this->assertFalse($service->verifyGallery('2026-12-01', '2026-12-24', fn ($line) => null));
     }
 
     public function test_missing_list_dates_use_reply_dates_and_stop_on_older_page(): void

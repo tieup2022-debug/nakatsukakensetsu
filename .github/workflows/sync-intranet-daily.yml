@@ -125,6 +125,8 @@ jobs:
             fi
             if [ "$DRY_RUN" = 'true' ]; then
               SYNC_ARGS+=(--photo-limit=3)
+            elif [ "$NOW_JST" -ge 2026122500 ]; then
+              SYNC_ARGS+=(--photo-limit=500)
             else
               SYNC_ARGS+=(--photo-limit=100)
             fi

@@ -104,7 +104,7 @@ class SyncIntranetDailyCommand extends Command
                 $result = $sync->run($from, $until, $dryRun, max(1, min(500, (int) $this->option('photo-limit'))), fn ($line) => $this->line($line));
                 $this->info(sprintf('%s: 確認 %d件 / 写真 %d枚 / 残り %d件 / 失敗 %d件',
                     $dryRun ? '写真検証のみ' : '写真追加', $result['checked'], $result['images'], $result['remaining'], $result['errors']));
-                if ($result['errors']) {
+                if (! $sync->verifyGallery($from, $until, fn ($line) => $this->line($line)) || $result['errors']) {
                     return self::FAILURE;
                 }
             }
