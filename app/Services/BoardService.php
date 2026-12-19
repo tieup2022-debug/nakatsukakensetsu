@@ -15,6 +15,12 @@ class BoardService
 {
     public const ATTACHMENT_LIMIT = 5;
 
+    public const IMAGE_POST_TYPES = [
+        'report' => '工事日報',
+        'abc' => 'ABC連絡事項',
+        'other' => 'その他',
+    ];
+
     public function paginateThreads(?string $keyword, int $perPage = 50): LengthAwarePaginator
     {
         $query = DB::table('t_board_threads as threads')
@@ -72,6 +78,7 @@ class BoardService
         ?string $toDate,
         int $perPage = 30,
         string $sort = 'newest',
+        string $postType = '',
     ): LengthAwarePaginator {
         $query = $this->imageAttachmentsQuery()
             ->select([
@@ -85,6 +92,21 @@ class BoardService
             ])
             ->selectRaw('COALESCE(replies.author_name, threads.author_name) as post_author_name')
             ->selectRaw('COALESCE(replies.created_at, threads.created_at) as posted_at');
+
+        if (isset(self::IMAGE_POST_TYPES[$postType])) {
+            // 返信の写真も親の件名で分類。両方の語がある場合はABC連絡事項を優先する。
+            $compactTitle = "REPLACE(REPLACE(threads.title, ' ', ''), '　', '')";
+            $title = $compactTitle;
+            foreach (['Ａ' => 'A', 'Ｂ' => 'B', 'Ｃ' => 'C', 'ａ' => 'A', 'ｂ' => 'B', 'ｃ' => 'C'] as $wide => $ascii) {
+                $title = "REPLACE($title, '$wide', '$ascii')";
+            }
+            $query->whereRaw(
+                "CASE WHEN UPPER($title) LIKE '%ABC連絡事項%' THEN 'abc'
+                      WHEN $compactTitle LIKE '%工事日報%' THEN 'report'
+                      ELSE 'other' END = ?",
+                [$postType],
+            );
+        }
 
         $terms = preg_split('/[\s　]+/u', trim((string) $keyword), -1, PREG_SPLIT_NO_EMPTY) ?: [];
         foreach (array_slice($terms, 0, 10) as $term) {

@@ -311,6 +311,66 @@ class BoardTest extends TestCase
             ->assertHeader('content-disposition', 'inline');
     }
 
+    public function test_image_post_types_use_the_parent_subject_and_combine_with_gallery_filters(): void
+    {
+        $titles = [
+            '工事日報：桧倉川', '豊浜 工事 日報', '【ＡＢＣ連絡事項】工事日報の提出',
+            '【ABC連絡事項】予定', 'ＡbＣ　連絡事項', 'お知らせ',
+        ];
+        foreach ($titles as $i => $title) {
+            $threadId = $this->insertThread(2);
+            DB::table('t_board_threads')->where('id', $threadId)->update([
+                'title' => $title, 'body' => '工事日報 ABC連絡事項', 'created_at' => '2026-11-01 09:00:00',
+            ]);
+            $replyId = $i === 0 ? DB::table('t_board_replies')->insertGetId([
+                'thread_id' => $threadId, 'body' => '施工状況', 'author_name' => '返信者',
+                'created_at' => '2026-12-17 14:00:00',
+            ]) : null;
+            DB::table('t_board_attachments')->insert([
+                'thread_id' => $threadId, 'reply_id' => $replyId, 'disk' => 'local',
+                'path' => "board/test/$i.jpg", 'original_name' => "$i.jpg", 'mime_type' => 'image/jpeg',
+            ]);
+        }
+
+        $this->withSession(['login_user_id' => 3]);
+        foreach (['report' => [0, 1], 'abc' => [2, 3, 4], 'other' => [5]] as $type => $indices) {
+            $response = $this->get(route('board.images', ['type' => $type]))->assertOk()
+                ->assertSee('投稿種別')->assertSee('value="'.$type.'" selected', false)
+                ->assertSee('条件に一致する画像：'.count($indices).'件');
+            $this->assertEqualsCanonicalizing(
+                array_values(array_intersect_key($titles, array_flip($indices))),
+                $response->viewData('images')->pluck('thread_title')->all(),
+            );
+        }
+        $this->get(route('board.images', ['type' => 'invalid']))
+            ->assertOk()->assertViewHas('postType', '')->assertSee('画像：全6件');
+
+        $filters = ['author' => '返信者', 'from' => '2026-12-17', 'to' => '2026-12-17', 'q' => '施工', 'sort' => 'author'];
+        $this->withHeader('X-Requested-With', 'XMLHttpRequest')
+            ->get(route('board.images', ['type' => 'report'] + $filters))
+            ->assertOk()->assertSee('条件に一致する画像：1件')->assertSee('桧倉川')->assertSee('返信画像')
+            ->assertDontSee('board-image-search-form');
+        $this->get(route('board.images', ['type' => 'other'] + $filters))
+            ->assertOk()->assertSee('該当する画像はありません。');
+    }
+
+    public function test_image_post_type_is_preserved_on_the_next_page(): void
+    {
+        $thread = $this->insertThread(2);
+        DB::table('t_board_threads')->where('id', $thread)->update(['title' => '工事日報：豊浜']);
+        DB::table('t_board_attachments')->insert(array_fill(0, 31, [
+            'thread_id' => $thread, 'disk' => 'local', 'path' => 'board/test/site.jpg',
+            'original_name' => 'site.jpg', 'mime_type' => 'image/jpeg',
+        ]));
+        $page = $this->withSession(['login_user_id' => 3])
+            ->get(route('board.images', ['type' => 'report', 'sort' => 'author']))->assertOk()
+            ->viewData('images');
+        $this->assertStringContainsString('type=report', $page->nextPageUrl());
+        $this->assertStringContainsString('sort=author', $page->nextPageUrl());
+        $this->get($page->nextPageUrl())->assertOk()
+            ->assertViewHas('images', fn ($images) => $images->count() === 1 && $images->total() === 31);
+    }
+
     public function test_user_can_reply_and_toggle_like_once_per_account(): void
     {
         $threadId = $this->insertThread(authorUserId: 2);

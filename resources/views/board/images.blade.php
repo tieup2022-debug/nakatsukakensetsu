@@ -38,7 +38,7 @@
                         <button class="btn btn-outline-primary" type="submit">検索</button>
                         <button
                             id="board-image-search-clear"
-                            class="btn btn-outline-secondary{{ $keyword === '' && $author === '' && $fromDate === '' && $toDate === '' && $sort === 'newest' ? ' d-none' : '' }}"
+                            class="btn btn-outline-secondary{{ $keyword === '' && $author === '' && $postType === '' && $fromDate === '' && $toDate === '' && $sort === 'newest' ? ' d-none' : '' }}"
                             type="button"
                         >解除</button>
                     </div>
@@ -62,6 +62,15 @@
                 </div>
             </div>
             <div class="row g-2 mt-1">
+                <div class="col-12 col-sm-6 col-lg-3">
+                    <label for="board-image-type" class="form-label small fw-semibold mb-1">投稿種別（件名で判定）</label>
+                    <select id="board-image-type" name="type" class="form-select">
+                        <option value="">すべて</option>
+                        @foreach ($postTypes as $value => $label)
+                            <option value="{{ $value }}" @selected($postType === $value)>{{ $label }}</option>
+                        @endforeach
+                    </select>
+                </div>
                 <div class="col-12 col-sm-6 col-lg-3">
                     <label for="board-image-sort" class="form-label small fw-semibold mb-1">並び順</label>
                     <select id="board-image-sort" name="sort" class="form-select">
@@ -95,6 +104,7 @@
             var form = document.getElementById('board-image-search-form');
             var keywordInput = document.getElementById('board-image-keyword');
             var authorInput = document.getElementById('board-image-author');
+            var typeInput = document.getElementById('board-image-type');
             var fromInput = document.getElementById('board-image-from');
             var toInput = document.getElementById('board-image-to');
             var sortInput = document.getElementById('board-image-sort');
@@ -105,10 +115,10 @@
             var request = null;
             var composing = false;
 
-            if (!form || !keywordInput || !authorInput || !fromInput || !toInput || !results || !clear || !feedback || !window.fetch) return;
+            if (!form || !keywordInput || !authorInput || !typeInput || !fromInput || !toInput || !sortInput || !results || !clear || !feedback || !window.fetch) return;
 
             function hasFilters() {
-                return keywordInput.value.trim() !== '' || authorInput.value !== '' || fromInput.value !== '' || toInput.value !== '' || sortInput.value !== 'newest';
+                return keywordInput.value.trim() !== '' || authorInput.value !== '' || typeInput.value !== '' || fromInput.value !== '' || toInput.value !== '' || sortInput.value !== 'newest';
             }
 
             function formUrl() {
@@ -116,6 +126,7 @@
                 var values = {
                     q: keywordInput.value.trim(),
                     author: authorInput.value,
+                    type: typeInput.value,
                     from: fromInput.value,
                     to: toInput.value,
                     sort: sortInput.value
@@ -185,7 +196,7 @@
             keywordInput.addEventListener('input', function () {
                 if (!composing) schedule(300);
             });
-            [authorInput, fromInput, toInput, sortInput].forEach(function (input) {
+            [authorInput, typeInput, fromInput, toInput, sortInput].forEach(function (input) {
                 input.addEventListener('change', function () { schedule(0); });
             });
             form.addEventListener('submit', function (event) {
@@ -197,6 +208,7 @@
                 form.reset();
                 keywordInput.value = '';
                 authorInput.value = '';
+                typeInput.value = '';
                 fromInput.value = '';
                 toInput.value = '';
                 sortInput.value = 'newest';

@@ -1,5 +1,5 @@
 @php
-    $hasFilters = $keyword !== '' || $author !== '' || $fromDate !== '' || $toDate !== '';
+    $hasFilters = $keyword !== '' || $author !== '' || $postType !== '' || $fromDate !== '' || $toDate !== '';
 @endphp
 
 <p class="small text-muted mb-2">

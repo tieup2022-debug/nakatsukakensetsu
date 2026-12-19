@@ -36,7 +36,9 @@ class BoardController extends Controller
     public function images(Request $request)
     {
         $sort = $request->query('sort', 'newest');
+        $type = $request->query('type', '');
         $filters = [
+            'postType' => is_string($type) && isset(BoardService::IMAGE_POST_TYPES[$type]) ? $type : '',
             'sort' => in_array($sort, ['newest', 'oldest', 'author'], true) ? $sort : 'newest',
             'keyword' => mb_substr(trim((string) $request->query('q', '')), 0, 100),
             'author' => mb_substr(trim((string) $request->query('author', '')), 0, 255),
@@ -50,6 +52,7 @@ class BoardController extends Controller
                 $filters['fromDate'],
                 $filters['toDate'],
                 sort: $filters['sort'],
+                postType: $filters['postType'],
             ),
         ];
 
@@ -60,6 +63,7 @@ class BoardController extends Controller
         return view('board.images', $viewData + [
             'title' => '画像検索・掲示板',
             'authors' => $this->board->imageAuthors(),
+            'postTypes' => BoardService::IMAGE_POST_TYPES,
         ]);
     }
 
