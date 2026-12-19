@@ -32,7 +32,7 @@
                             <span class="ms-2" title="いいね">👍 {{ number_format($thread->like_count) }}</span>
                         </td>
                         <td class="text-nowrap small text-muted">
-                            {{ \App\Support\DatetimeDisplay::formatStoredAt($thread->last_activity_at) }}
+                            {{ \App\Support\DatetimeDisplay::formatWallClock($thread->activity_jst) }}
                         </td>
                     </tr>
                 @empty
@@ -56,7 +56,7 @@
                         <span>返信 {{ number_format($thread->reply_count) }}</span>
                     @endif
                 </div>
-                <div class="small text-muted mt-1">{{ \App\Support\DatetimeDisplay::formatStoredAt($thread->last_activity_at) }}</div>
+                <div class="small text-muted mt-1">{{ \App\Support\DatetimeDisplay::formatWallClock($thread->activity_jst) }}</div>
             </a>
         @empty
             <div class="list-group-item text-center text-muted py-5">該当する投稿はありません。</div>

@@ -27,6 +27,7 @@ class HiWareBoardImportService
         try {
             $existing = DB::table('t_board_threads')->where('legacy_id', $legacyId)->first();
             $created = ! $existing;
+            $record['created_at'] ??= now('Asia/Tokyo')->toDateTimeString();
             $threadValues = [
                 'legacy_id' => $legacyId,
                 'title' => mb_substr((string) $record['title'], 0, 255),
@@ -37,8 +38,8 @@ class HiWareBoardImportService
                 'view_count' => max((int) ($record['view_count'] ?? 0), (int) ($existing->view_count ?? 0)),
                 'legacy_like_count' => (int) ($record['legacy_like_count'] ?? 0),
                 'last_activity_at' => $this->lastActivityAt($record),
-                'created_at' => $record['created_at'] ?? now(),
-                'updated_at' => $record['last_activity_at'] ?? $record['created_at'] ?? now(),
+                'created_at' => $record['created_at'],
+                'updated_at' => $record['last_activity_at'] ?? $record['created_at'],
             ];
 
             if ($existing) {
@@ -71,6 +72,7 @@ class HiWareBoardImportService
                 if (! preg_match('/^\d{15}$/', $replyLegacyId)) {
                     throw new RuntimeException('返信の旧投稿IDが不正です: '.$replyLegacyId);
                 }
+                $replyAt = $reply['created_at'] ?? now('Asia/Tokyo')->toDateTimeString();
                 $replyValues = [
                     'thread_id' => $threadId,
                     'legacy_id' => $replyLegacyId,
@@ -79,8 +81,8 @@ class HiWareBoardImportService
                     'author_name' => mb_substr(trim((string) ($reply['author_name'] ?? '')) ?: '不明', 0, 255),
                     'author_email' => $this->nullableString($reply['author_email'] ?? null, 255),
                     'legacy_like_count' => (int) ($reply['legacy_like_count'] ?? 0),
-                    'created_at' => $reply['created_at'] ?? now(),
-                    'updated_at' => $reply['created_at'] ?? now(),
+                    'created_at' => $replyAt,
+                    'updated_at' => $replyAt,
                 ];
                 $existingReply = DB::table('t_board_replies')->where('legacy_id', $replyLegacyId)->first();
                 if ($existingReply) {
@@ -202,7 +204,7 @@ class HiWareBoardImportService
     /** @param array<string, mixed> $record */
     private function lastActivityAt(array $record): mixed
     {
-        $latest = $record['last_activity_at'] ?? $record['created_at'] ?? now();
+        $latest = $record['last_activity_at'] ?? $record['created_at'];
         foreach ((array) ($record['replies'] ?? []) as $reply) {
             if (is_array($reply) && ! empty($reply['created_at']) && (string) $reply['created_at'] > (string) $latest) {
                 $latest = $reply['created_at'];

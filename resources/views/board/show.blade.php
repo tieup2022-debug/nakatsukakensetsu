@@ -37,7 +37,7 @@
             <h1 class="h4 fw-semibold mb-3 board-thread-title">{{ $thread->title }}</h1>
             <div class="d-flex flex-wrap gap-x-3 gap-1 small text-muted border-bottom pb-3 mb-3">
                 <span>投稿者：<strong class="text-body">{{ $thread->author_name }}</strong></span>
-                <span>{{ \App\Support\DatetimeDisplay::formatStoredAt($thread->created_at) }}</span>
+                <span>{{ \App\Support\DatetimeDisplay::formatWallClock($thread->posted_at) }}</span>
                 <span>閲覧 {{ number_format($thread->view_count) }}回</span>
             </div>
 
@@ -93,7 +93,7 @@
                         <div class="d-flex justify-content-between gap-2 border-bottom pb-2 mb-3">
                             <div class="small text-muted">
                                 <strong class="text-body">{{ $reply->author_name }}</strong>
-                                <span class="ms-2">{{ \App\Support\DatetimeDisplay::formatStoredAt($reply->created_at) }}</span>
+                                <span class="ms-2">{{ \App\Support\DatetimeDisplay::formatWallClock($reply->posted_at) }}</span>
                                 @if ((int) ($reply->legacy_like_count ?? 0) > 0)
                                     <span class="ms-2">👍 {{ number_format($reply->legacy_like_count) }}</span>
                                 @endif

@@ -311,6 +311,52 @@ class BoardTest extends TestCase
             ->assertHeader('content-disposition', 'inline');
     }
 
+    public function test_board_uses_japan_time_for_imported_and_dx_posts_replies_and_gallery_dates(): void
+    {
+        config(['app.datetime_storage_timezone' => 'UTC', 'app.display_timezone' => 'Asia/Tokyo']);
+        $legacy = app(\App\Services\HiWareBoardImportService::class)->import([
+            'legacy_id' => '202612171730001', 'title' => '工事日報：intra',
+            'created_at' => '2026-12-17 17:30:00',
+            'replies' => [[
+                'legacy_id' => '202612171810001', 'body' => '旧返信', 'created_at' => '2026-12-17 18:10:00',
+            ]],
+        ], '', true)['thread_id'];
+        $legacyReply = DB::table('t_board_replies')->value('id');
+        $dx = $this->insertThread(2);
+        DB::table('t_board_threads')->where('id', $dx)->update([
+            'created_at' => '2026-12-17 12:00:00', 'last_activity_at' => '2026-12-17 12:00:00',
+        ]);
+        $this->withSession(['login_user_id' => 3]);
+        $this->get(route('board.index'))->assertOk()
+            ->assertSeeInOrder(['2026/12/17 21:00', '2026/12/17 18:10']);
+        $this->travelTo(now()->setDate(2026, 12, 17)->setTime(15, 5));
+        $service = app(\App\Services\BoardService::class);
+        $dxReply = $service->createReply($legacy, 3, 'DX', '新返信');
+        $this->travelBack();
+        $this->get(route('board.index'))->assertOk()
+            ->assertSeeInOrder(['2026/12/18 00:05', '2026/12/17 21:00']);
+        $this->get(route('board.show', ['thread' => $legacy]))->assertOk()
+            ->assertSeeInOrder(['2026/12/17 17:30', '2026/12/17 18:10', '2026/12/18 00:05'])
+            ->assertDontSee('2026/12/18 02:30');
+        $this->assertSame($dx, $service->adjacentThreads($service->findThread($legacy))['next']->id);
+
+        foreach ([[$legacy, null], [$legacy, $legacyReply], [$dx, null], [$legacy, $dxReply]] as $i => [$thread, $reply]) {
+            DB::table('t_board_attachments')->insert([
+                'thread_id' => $thread, 'reply_id' => $reply, 'disk' => 'local',
+                'path' => "board/$i.jpg", 'original_name' => "$i.jpg", 'mime_type' => 'image/jpeg',
+            ]);
+        }
+        $this->get(route('board.images', ['from' => '2026-12-17', 'to' => '2026-12-17']))
+            ->assertOk()->assertSee('条件に一致する画像：3件')
+            ->assertSeeInOrder(['2026/12/17 21:00', '2026/12/17 18:10', '2026/12/17 17:30'])
+            ->assertDontSee('2026/12/18');
+        $this->get(route('board.images', ['from' => '2026-12-18']))
+            ->assertOk()->assertSee('条件に一致する画像：1件')->assertSee('2026/12/18 00:05');
+
+        config(['app.datetime_storage_timezone' => 'Asia/Tokyo']);
+        $this->get(route('board.show', ['thread' => $dx]))->assertOk()->assertSee('2026/12/17 12:00');
+    }
+
     public function test_image_post_types_use_the_parent_subject_and_combine_with_gallery_filters(): void
     {
         $titles = [

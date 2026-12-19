@@ -18,7 +18,7 @@
     <div class="board-image-grid">
         @foreach ($images as $image)
             @php
-                $postedAt = \App\Support\DatetimeDisplay::formatStoredAt($image->posted_at);
+                $postedAt = \App\Support\DatetimeDisplay::formatWallClock($image->posted_at);
                 $threadUrl = route('board.show', ['thread' => $image->thread_id]).($image->reply_id ? '#replies' : '');
                 $description = trim((string) ($image->ai_description ?? ''));
                 $caption = $image->thread_title.'｜'.$image->post_author_name.'｜'.$postedAt;

@@ -21,23 +21,54 @@ class BoardService
         'other' => 'その他',
     ];
 
+    // intra は日本時間のまま、DX は保存タイムゾーン（UTC または日本時間）。
+    // 日付検索・ソートも画面と一致するよう、ページ分割前に日本時間に揃える。
+    private function japanTimeSql(string $table, string $column = 'created_at'): string
+    {
+        $value = "$table.$column";
+        $stored = config('app.datetime_storage_timezone', config('app.timezone'));
+        $offset = now('Asia/Tokyo')->getOffset() - now($stored)->getOffset();
+        if ($offset === 0) {
+            return $value;
+        }
+
+        $local = DB::getDriverName() === 'sqlite'
+            ? "datetime($value, '$offset seconds')"
+            : "DATE_ADD($value, INTERVAL $offset SECOND)";
+
+        return "CASE WHEN $table.legacy_id IS NULL THEN $local ELSE $value END";
+    }
+
+    private function threadsWithActivity(?int $threadId = null): Builder
+    {
+        // intra の記事に DX から返信した場合は、返信自身の保存形式で最終日時を判定する。
+        $replies = DB::table('t_board_replies as replies')
+            ->select('replies.thread_id')
+            ->selectRaw('COUNT(*) as reply_count, MAX('.$this->japanTimeSql('replies').') as latest_reply_jst')
+            ->groupBy('replies.thread_id');
+        if ($threadId !== null) {
+            $replies->where('replies.thread_id', $threadId);
+        }
+        $activity = $this->japanTimeSql('threads', 'last_activity_at');
+
+        return DB::table('t_board_threads as threads')
+            ->leftJoinSub($replies, 'stats', 'stats.thread_id', '=', 'threads.id')
+            ->select('threads.*')
+            ->selectRaw('COALESCE(stats.reply_count, 0) as reply_count')
+            ->selectRaw("CASE WHEN stats.latest_reply_jst > ($activity) OR threads.last_activity_at IS NULL
+                              THEN stats.latest_reply_jst ELSE $activity END as activity_jst");
+    }
+
     public function paginateThreads(?string $keyword, int $perPage = 50): LengthAwarePaginator
     {
-        $query = DB::table('t_board_threads as threads')
-            ->select('threads.*')
-            ->selectSub(
-                DB::table('t_board_replies')
-                    ->selectRaw('COUNT(*)')
-                    ->whereColumn('thread_id', 'threads.id'),
-                'reply_count'
-            )
+        $query = $this->threadsWithActivity()
             ->selectSub(
                 DB::table('t_board_likes')
                     ->selectRaw('COUNT(*)')
                     ->whereColumn('thread_id', 'threads.id'),
                 'like_count'
             )
-            ->orderByDesc('threads.last_activity_at')
+            ->orderByDesc('activity_jst')
             ->orderByDesc('threads.id');
 
         $keyword = trim((string) $keyword);
@@ -80,6 +111,7 @@ class BoardService
         string $sort = 'newest',
         string $postType = '',
     ): LengthAwarePaginator {
+        $postedAt = 'COALESCE('.$this->japanTimeSql('replies').', '.$this->japanTimeSql('threads').')';
         $query = $this->imageAttachmentsQuery()
             ->select([
                 'attachments.id',
@@ -91,7 +123,7 @@ class BoardService
                 'threads.title as thread_title',
             ])
             ->selectRaw('COALESCE(replies.author_name, threads.author_name) as post_author_name')
-            ->selectRaw('COALESCE(replies.created_at, threads.created_at) as posted_at');
+            ->selectRaw("$postedAt as posted_at");
 
         if (isset(self::IMAGE_POST_TYPES[$postType])) {
             // 返信の写真も親の件名で分類。両方の語がある場合はABC連絡事項を優先する。
@@ -128,10 +160,10 @@ class BoardService
             $query->whereRaw('COALESCE(replies.author_name, threads.author_name) = ?', [$author]);
         }
         if ($fromDate) {
-            $query->whereRaw('COALESCE(replies.created_at, threads.created_at) >= ?', [$fromDate.' 00:00:00']);
+            $query->whereRaw("$postedAt >= ?", [$fromDate.' 00:00:00']);
         }
         if ($toDate) {
-            $query->whereRaw('COALESCE(replies.created_at, threads.created_at) <= ?', [$toDate.' 23:59:59']);
+            $query->whereRaw("$postedAt <= ?", [$toDate.' 23:59:59']);
         }
 
         if ($sort === 'author') {
@@ -139,7 +171,7 @@ class BoardService
         }
 
         return $query
-            ->orderByRaw('COALESCE(replies.created_at, threads.created_at) '.($sort === 'oldest' ? 'ASC' : 'DESC'))
+            ->orderBy('posted_at', $sort === 'oldest' ? 'asc' : 'desc')
             ->orderByDesc('attachments.id')
             ->paginate($perPage)
             ->withQueryString();
@@ -160,28 +192,28 @@ class BoardService
     {
         $neighbors = [];
         foreach (['previous' => '>', 'next' => '<'] as $direction => $operator) {
-            $query = DB::table('t_board_threads')->select('id', 'title');
+            $query = DB::query()->fromSub($this->threadsWithActivity(), 'articles')->select('id', 'title');
             $query->where(function (Builder $position) use ($thread, $operator): void {
-                if ($thread->last_activity_at === null) {
+                if ($thread->activity_jst === null) {
                     $position->where(function (Builder $tie) use ($thread, $operator): void {
-                        $tie->whereNull('last_activity_at')->where('id', $operator, $thread->id);
+                        $tie->whereNull('activity_jst')->where('id', $operator, $thread->id);
                     });
                     if ($operator === '>') {
-                        $position->orWhereNotNull('last_activity_at');
+                        $position->orWhereNotNull('activity_jst');
                     }
                 } else {
-                    $position->where('last_activity_at', $operator, $thread->last_activity_at)
+                    $position->where('activity_jst', $operator, $thread->activity_jst)
                         ->orWhere(function (Builder $tie) use ($thread, $operator): void {
-                            $tie->where('last_activity_at', $thread->last_activity_at)
+                            $tie->where('activity_jst', $thread->activity_jst)
                                 ->where('id', $operator, $thread->id);
                         });
                     if ($operator === '<') {
-                        $position->orWhereNull('last_activity_at');
+                        $position->orWhereNull('activity_jst');
                     }
                 }
             });
             $sort = $direction === 'previous' ? 'asc' : 'desc';
-            $neighbors[$direction] = $query->orderBy('last_activity_at', $sort)->orderBy('id', $sort)->first();
+            $neighbors[$direction] = $query->orderBy('activity_jst', $sort)->orderBy('id', $sort)->first();
         }
 
         return $neighbors;
@@ -193,8 +225,8 @@ class BoardService
             DB::table('t_board_threads')->where('id', $threadId)->increment('view_count');
         }
 
-        $thread = DB::table('t_board_threads as threads')
-            ->select('threads.*')
+        $thread = $this->threadsWithActivity($threadId)
+            ->selectRaw($this->japanTimeSql('threads').' as posted_at')
             ->selectSub(
                 DB::table('t_board_likes')
                     ->selectRaw('COUNT(*)')
@@ -215,9 +247,11 @@ class BoardService
             ->where('user_id', $viewerUserId)
             ->exists();
         $thread->attachments = $this->attachmentsFor($threadId, null);
-        $thread->replies = DB::table('t_board_replies')
+        $thread->replies = DB::table('t_board_replies as replies')
+            ->select('replies.*')
+            ->selectRaw($this->japanTimeSql('replies').' as posted_at')
             ->where('thread_id', $threadId)
-            ->orderBy('created_at')
+            ->orderBy('posted_at')
             ->orderBy('id')
             ->get();
 
