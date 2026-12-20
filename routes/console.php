@@ -20,8 +20,10 @@ $intranetSyncEnabled = fn (): bool => (bool) config('daily_dashboard.sync.enable
     && trim((string) config('daily_dashboard.sync.user', '')) !== ''
     && trim((string) config('daily_dashboard.sync.password', '')) !== '';
 
-foreach (['05:45', '06:30', '12:15', '17:45', '19:00', '21:00'] as $syncTime) {
+// .github/workflows/sync-intranet-daily.yml の実行時刻（UTC）と合わせる。
+foreach (['05:45', '06:30', '12:15', '17:00', '17:15', '17:30', '17:45', '19:00'] as $syncTime) {
     Schedule::command('intranet:sync-daily')
+        ->timezone('Asia/Tokyo')
         ->dailyAt($syncTime)
         ->withoutOverlapping(15)
         ->when($intranetSyncEnabled);
