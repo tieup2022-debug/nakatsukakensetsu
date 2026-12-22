@@ -267,17 +267,17 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | AIに質問（Claude API）
+    | AIに質問（OpenAI API）
     |--------------------------------------------------------------------------
     |
-    | APIキー（.env の ANTHROPIC_API_KEY）が入っているときだけ、現場3Dの画面に
+    | APIキー（.env の OPENAI_API_KEY）が入っているときだけ、現場3Dの画面に
     | 「AIに質問」が出る。キーは .env にだけ置き、リポジトリには入れない。
     | 質問のたびに料金がかかるので、1日あたりの回数に上限を付けている。
     |
     */
     'chat' => [
         'enabled' => (bool) env('GENBA3D_CHAT_ENABLED', true),
-        'model' => env('GENBA3D_CHAT_MODEL', 'claude-sonnet-5-5'),
+        'model' => env('GENBA3D_OPENAI_MODEL', env('OPENAI_TEXT_MODEL', 'gpt-5.4-mini')),
         // 回答の長さの上限（トークン）
         'max_tokens' => max(200, (int) env('GENBA3D_CHAT_MAX_TOKENS', 1200)),
         // 1日あたりの質問回数の上限（1人あたり／全員の合計）

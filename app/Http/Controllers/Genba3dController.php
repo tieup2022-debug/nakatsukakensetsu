@@ -2,11 +2,14 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\OpenAiAuthenticationException;
 use App\Services\Genba3dChatService;
+use App\Services\Genba3dFeedbackService;
 use App\Services\Genba3dTermService;
 use App\Services\UserService;
 use App\Support\Genba3dCatalog;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\RateLimiter;
@@ -14,7 +17,7 @@ use Illuminate\View\View;
 
 /**
  * 現場3D: 設計図から組み立てた3Dモデルと、施工手順・工程表を、ログイン済みのユーザーに見せる。
- * 画面の内容についての質問には、AI（Claude API）が答える。
+ * 画面の内容についての質問には、AI（OpenAI API）が答える。
  *
  * ページ本体は resources/genba3d/ に置いた1枚ものの HTML で、公開フォルダには置かない
  * （ログインなしで URL を直接開かれないようにするため）。一覧は config/genba3d.php。
@@ -39,7 +42,7 @@ class Genba3dController extends Controller
      * 工事ごとの工程表の種類のページ（契約・変更・実施・ネットワーク工程表など、まだ中身の無いもの）。
      * 計画は中身があるので、その画面へ送る。
      */
-    public function phase(string $project, string $phase): View|\Illuminate\Http\RedirectResponse
+    public function phase(string $project, string $phase): View|RedirectResponse
     {
         $projects = Genba3dCatalog::activeProjects();
         abort_unless(isset($projects[$project]) && isset(Genba3dCatalog::PHASES[$phase]), 404);
@@ -61,7 +64,7 @@ class Genba3dController extends Controller
     private function koeOpenCount(): int
     {
         try {
-            return array_sum(app(\App\Services\Genba3dFeedbackService::class)->openCounts());
+            return array_sum(app(Genba3dFeedbackService::class)->openCounts());
         } catch (\Throwable $e) {
             return 0;
         }
@@ -260,6 +263,10 @@ class Genba3dController extends Controller
 
         try {
             $result = $chat->ask($sites[$site], $messages, $userId);
+        } catch (OpenAiAuthenticationException $e) {
+            report($e);
+
+            return response()->json(['message' => 'AIの接続設定を確認する必要があります。管理者にお問い合わせください。'], 503);
         } catch (\Throwable $e) {
             report($e);
 

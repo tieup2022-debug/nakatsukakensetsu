@@ -28,10 +28,11 @@ return [
 
     'ai' => [
         'enabled' => (bool) env('DAILY_DASHBOARD_AI_ENABLED', true),
-        // auto: ANTHROPIC_API_KEY があれば Claude、なければ OPENAI_API_KEY で OpenAI、どちらもなければルール抽出
+        // auto: OpenAIを使い、未設定・障害時は自動抽出。Claude は明示指定時だけ使う。
         'provider' => (string) env('DAILY_DASHBOARD_AI_PROVIDER', 'auto'),
         'anthropic_model' => (string) env('DAILY_DASHBOARD_ANTHROPIC_MODEL', env('GENBA3D_CHAT_MODEL', 'claude-sonnet-5-5')),
-        'openai_model' => (string) env('DAILY_DASHBOARD_OPENAI_MODEL', env('OPENAI_VISION_MODEL', 'gpt-5.6-luna')),
+        'openai_model' => (string) env('DAILY_DASHBOARD_OPENAI_MODEL', env('OPENAI_TEXT_MODEL', 'gpt-5.4-mini')),
+        'openai_max_tokens' => max(800, (int) env('DAILY_DASHBOARD_OPENAI_MAX_TOKENS', 8192)),
         'max_tokens' => max(800, (int) env('DAILY_DASHBOARD_AI_MAX_TOKENS', 2500)),
     ],
 

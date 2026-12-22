@@ -2,24 +2,24 @@
 
 namespace App\Services;
 
-use GuzzleHttp\Handler\StreamHandler;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
 
 /**
  * 現場3D の「AIに質問」。
  *
- * 現場ごとの回答用資料（resources/genba3d/knowledge/*.md）を Claude API に渡し、
+ * 現場ごとの回答用資料（resources/genba3d/knowledge/*.md）を OpenAI API に渡し、
  * その資料に書いてある範囲で質問に答えさせる。図面そのものは渡していない。
  */
 class Genba3dChatService
 {
+    public function __construct(private readonly OpenAiTextService $openAi) {}
+
     /** APIキーが入っていて、機能が止められていないか。 */
     public function available(): bool
     {
         return (bool) config('genba3d.chat.enabled', true)
-            && trim((string) config('services.anthropic.api_key')) !== '';
+            && trim((string) config('services.openai.api_key')) !== '';
     }
 
     /** その現場で質問を受けられるか（APIキーと回答用資料の両方がある）。 */
@@ -41,71 +41,30 @@ class Genba3dChatService
             throw new RuntimeException('AIに質問は設定されていません。');
         }
 
-        $response = Http::withHeaders([
-            'x-api-key' => (string) config('services.anthropic.api_key'),
-            'anthropic-version' => '2023-06-01',
-        ])
-            // 本番の PHP cURL は新しい TLS の定数を持っていないため、掲示板の画像解析と同じく
-            // OpenSSL のストリームで HTTPS 通信する。
-            ->setHandler(new StreamHandler)
-            ->acceptJson()
-            ->connectTimeout(10)
-            ->timeout(max(20, (int) config('services.anthropic.timeout', 60)))
-            ->post(rtrim((string) config('services.anthropic.base_url', 'https://api.anthropic.com/v1'), '/').'/messages', [
-                'model' => (string) config('genba3d.chat.model', 'claude-sonnet-5-5'),
-                'max_tokens' => (int) config('genba3d.chat.max_tokens', 1200),
-                'system' => [
-                    ['type' => 'text', 'text' => $this->instructions((string) ($site['name'] ?? ''))],
-                    // 資料は毎回同じなので、続けて質問したときの料金が下がるようキャッシュの対象にする。
-                    [
-                        'type' => 'text',
-                        'text' => "【回答用資料】\n".(string) file_get_contents($path),
-                        'cache_control' => ['type' => 'ephemeral'],
-                    ],
-                ],
-                'messages' => $messages,
-            ]);
-
-        if (! $response->successful()) {
-            // 本文にはAPIキーは含まれない。原因を追えるよう種類とメッセージだけ残す。
-            Log::warning('genba3d.chat: Claude API がエラーを返しました', [
-                'status' => $response->status(),
-                'type' => $response->json('error.type'),
-                'message' => mb_substr((string) $response->json('error.message'), 0, 300),
-            ]);
-
-            throw new RuntimeException('Claude API がエラーを返しました（HTTP '.$response->status().'）。');
+        $knowledge = file_get_contents($path);
+        if ($knowledge === false || trim($knowledge) === '') {
+            throw new RuntimeException('回答用資料が読み込めませんでした。');
         }
 
-        // 回答の本文は text のブロックだけを使う（考え中の内容などのブロックは表示しない）。
-        $answer = '';
-        foreach ((array) $response->json('content', []) as $block) {
-            if (is_array($block) && ($block['type'] ?? '') === 'text') {
-                $answer .= (string) ($block['text'] ?? '');
-            }
-        }
-        $answer = trim($answer);
-        if ($answer === '') {
-            Log::warning('genba3d.chat: 回答の本文が空でした', ['stop_reason' => $response->json('stop_reason')]);
+        $result = $this->openAi->generate(
+            (string) config('genba3d.chat.model'),
+            $this->instructions((string) ($site['name'] ?? ''))."\n\n【回答用資料】\n".$knowledge,
+            $messages,
+            (int) config('genba3d.chat.max_tokens', 1200),
+        );
 
-            throw new RuntimeException('回答の本文が空でした。');
-        }
-
-        // 料金の目安を後から確かめられるよう、使ったトークン数を残す（質問の本文は残さない）。
+        // 質問と回答、資料はログに残さず、利用量のみを記録する。
+        $usage = $result['usage'];
         Log::info('genba3d.chat', [
             'user' => $userId,
             'site' => (string) ($site['name'] ?? ''),
-            'model' => $response->json('model'),
-            'input_tokens' => (int) $response->json('usage.input_tokens'),
-            'cache_write_tokens' => (int) $response->json('usage.cache_creation_input_tokens'),
-            'cache_read_tokens' => (int) $response->json('usage.cache_read_input_tokens'),
-            'output_tokens' => (int) $response->json('usage.output_tokens'),
+            'model' => $result['model'],
+            'input_tokens' => (int) ($usage['input_tokens'] ?? 0),
+            'cache_read_tokens' => (int) ($usage['input_tokens_details']['cached_tokens'] ?? 0),
+            'output_tokens' => (int) ($usage['output_tokens'] ?? 0),
         ]);
 
-        return [
-            'answer' => $answer,
-            'truncated' => $response->json('stop_reason') === 'max_tokens',
-        ];
+        return ['answer' => $result['text'], 'truncated' => $result['truncated']];
     }
 
     /** 回答用資料のパス。ファイル名は設定からだけ決める（URL の文字列をパスに使わない）。 */

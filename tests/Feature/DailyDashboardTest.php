@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
 use Mockery;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class DailyDashboardTest extends TestCase
@@ -224,11 +225,20 @@ class DailyDashboardTest extends TestCase
             ->assertSee('油圧ホース交換');
     }
 
-    public function test_ai_summary_uses_anthropic_when_configured_and_caches_result(): void
+    public static function summaryProviders(): array
+    {
+        return ['auto selects OpenAI with both keys' => ['auto'], 'explicit legacy provider' => ['anthropic']];
+    }
+
+    #[DataProvider('summaryProviders')]
+    public function test_ai_summary_uses_the_selected_provider_and_caches_result(string $provider): void
     {
         config([
             'services.anthropic.api_key' => 'test-anthropic-key',
-            'daily_dashboard.ai.provider' => 'anthropic',
+            'services.openai.api_key' => 'test-openai-key',
+            'services.openai.base_url' => 'https://api.openai.test/v1',
+            'daily_dashboard.ai.provider' => $provider,
+            'daily_dashboard.ai.openai_model' => 'test-text',
         ]);
 
         $workDate = '2026-11-30';
@@ -261,7 +271,17 @@ class DailyDashboardTest extends TestCase
             'unmatched_reports' => [],
         ], JSON_UNESCAPED_UNICODE);
 
+        Http::preventStrayRequests();
         Http::fake([
+            'https://api.openai.test/v1/responses' => Http::response([
+                'model' => 'test-text',
+                'status' => 'completed',
+                'output' => [[
+                    'type' => 'message',
+                    'role' => 'assistant',
+                    'content' => [['type' => 'output_text', 'text' => $aiJson]],
+                ]],
+            ]),
             'https://api.anthropic.com/v1/messages' => Http::response([
                 'model' => 'claude-sonnet-5-5',
                 'content' => [
@@ -286,13 +306,23 @@ class DailyDashboardTest extends TestCase
             ->assertSee('AI要約：吉岡岸壁でブロック据付を実施予定。');
 
         Http::assertSentCount(1);
+        if ($provider === 'auto') {
+            Http::assertSent(fn ($r) => $r->url() === 'https://api.openai.test/v1/responses'
+                && $r->hasHeader('Authorization', 'Bearer test-openai-key')
+                && $r['store'] === false && $r['model'] === 'test-text'
+                && $r['text']['format']['type'] === 'json_object');
+        } else {
+            Http::assertSent(fn ($r) => $r->url() === 'https://api.anthropic.com/v1/messages');
+        }
     }
 
     public function test_ai_error_falls_back_gracefully_to_rule_based_summary(): void
     {
         config([
             'services.anthropic.api_key' => 'test-anthropic-key',
-            'daily_dashboard.ai.provider' => 'anthropic',
+            'services.openai.api_key' => 'invalid-test-key',
+            'services.openai.base_url' => 'https://api.openai.test/v1',
+            'daily_dashboard.ai.provider' => 'auto',
         ]);
 
         $workDate = '2026-11-30';
@@ -309,7 +339,7 @@ class DailyDashboardTest extends TestCase
         ]);
 
         Http::fake([
-            'https://api.anthropic.com/v1/messages' => Http::response(['error' => ['message' => 'overloaded']], 503),
+            'https://api.openai.test/v1/responses' => Http::response(['error' => ['code' => 'invalid_api_key']], 401),
         ]);
 
         $this->withSession(['login_user_id' => 1])
@@ -317,6 +347,8 @@ class DailyDashboardTest extends TestCase
             ->assertOk()
             ->assertSee('自動抽出')
             ->assertSee('フォールバック確認作業');
+        Http::assertSentCount(1);
+        Http::assertSent(fn ($r) => $r->url() === 'https://api.openai.test/v1/responses');
     }
 
     public function test_manager_can_save_and_clear_memo_while_regular_user_is_forbidden(): void

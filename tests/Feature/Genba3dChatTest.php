@@ -7,7 +7,7 @@ use Tests\TestCase;
 
 class Genba3dChatTest extends TestCase
 {
-    private const API = 'https://api.anthropic.test/v1/messages';
+    private const API = 'https://api.openai.test/v1/responses';
 
     private const SITE = 'asahi-higashi-gogan';
 
@@ -16,8 +16,9 @@ class Genba3dChatTest extends TestCase
         parent::setUp();
 
         config([
-            'services.anthropic.api_key' => 'test-key',
-            'services.anthropic.base_url' => 'https://api.anthropic.test/v1',
+            'services.anthropic.api_key' => 'unused-old-key',
+            'services.openai.api_key' => 'test-key',
+            'services.openai.base_url' => 'https://api.openai.test/v1',
             'genba3d.chat.enabled' => true,
             'genba3d.chat.model' => 'test-model',
             'genba3d.chat.max_tokens' => 1200,
@@ -52,7 +53,7 @@ class Genba3dChatTest extends TestCase
 
     public function test_without_an_api_key_the_button_is_hidden_and_asking_is_refused(): void
     {
-        config(['services.anthropic.api_key' => '']);
+        config(['services.openai.api_key' => '']);
         Http::fake();
 
         $this->withSession(['login_user_id' => 1])
@@ -115,11 +116,13 @@ class Genba3dChatTest extends TestCase
         Http::fake([
             self::API => Http::response([
                 'model' => 'test-model',
-                'stop_reason' => 'end_turn',
-                'content' => [
-                    ['type' => 'thinking', 'thinking' => '表示しない内容'],
-                    ['type' => 'text', 'text' => '盛土の高さは1.30mです。'],
-                    ['type' => 'text', 'text' => '（根拠：仮設工平面図）'],
+                'status' => 'completed',
+                'output' => [
+                    ['type' => 'reasoning', 'content' => [['text' => '表示しない内容']]],
+                    ['type' => 'message', 'role' => 'assistant', 'content' => [
+                        ['type' => 'output_text', 'text' => '盛土の高さは1.30mです。'],
+                        ['type' => 'output_text', 'text' => '（根拠：仮設工平面図）'],
+                    ]],
                 ],
                 'usage' => ['input_tokens' => 9000, 'output_tokens' => 40],
             ], 200),
@@ -136,18 +139,18 @@ class Genba3dChatTest extends TestCase
 
         Http::assertSent(function ($request): bool {
             $payload = $request->data();
-            $knowledge = $payload['system'][1];
+            $knowledge = $payload['instructions'];
 
             return $request->url() === self::API
-                && $request->hasHeader('x-api-key', 'test-key')
-                && $request->hasHeader('anthropic-version', '2023-06-01')
+                && $request->hasHeader('Authorization', 'Bearer test-key')
+                && ! $request->hasHeader('x-api-key')
+                && $payload['store'] === false
                 && $payload['model'] === 'test-model'
-                && $payload['max_tokens'] === 1200
-                && str_contains($payload['system'][0]['text'], '朝日地区 東護岸')
-                && str_contains($knowledge['text'], '盛土の高さは 1.30m')
-                && ! str_contains($knowledge['text'], '船揚場 平面図')   // 別の現場の資料は渡さない
-                && $knowledge['cache_control'] === ['type' => 'ephemeral']
-                && $payload['messages'] === [['role' => 'user', 'content' => '重機用足場の高さは？']];
+                && $payload['max_output_tokens'] === 1200
+                && str_contains($knowledge, '朝日地区 東護岸')
+                && str_contains($knowledge, '盛土の高さは 1.30m')
+                && ! str_contains($knowledge, '船揚場 平面図')
+                && $payload['input'] === [['role' => 'user', 'content' => '重機用足場の高さは？']];
         });
     }
 
@@ -155,9 +158,9 @@ class Genba3dChatTest extends TestCase
     {
         Http::fake([
             self::API => Http::response([
-                'stop_reason' => 'max_tokens',
-                'content' => [['type' => 'text', 'text' => '途中まで']],
-            ], 200),
+                'status' => 'incomplete',
+                'incomplete_details' => ['reason' => 'max_output_tokens'],
+            ] + $this->answer('途中まで')),
         ]);
 
         $this->withSession(['login_user_id' => 1])
@@ -168,7 +171,7 @@ class Genba3dChatTest extends TestCase
 
     public function test_history_is_cleaned_before_it_is_sent(): void
     {
-        Http::fake([self::API => Http::response(['content' => [['type' => 'text', 'text' => 'はい']]], 200)]);
+        Http::fake([self::API => Http::response($this->answer('はい'))]);
 
         $this->withSession(['login_user_id' => 1])
             ->postJson(route('genba3d.ask', ['site' => self::SITE]), ['messages' => [
@@ -182,7 +185,7 @@ class Genba3dChatTest extends TestCase
             ->assertOk();
 
         Http::assertSent(function ($request): bool {
-            $messages = $request->data()['messages'];
+            $messages = $request->data()['input'];
 
             return array_column($messages, 'role') === ['user', 'assistant', 'user']
                 && $messages[0]['content'] === '最初の質問'
@@ -193,7 +196,7 @@ class Genba3dChatTest extends TestCase
 
     public function test_only_the_latest_exchanges_are_sent(): void
     {
-        Http::fake([self::API => Http::response(['content' => [['type' => 'text', 'text' => 'はい']]], 200)]);
+        Http::fake([self::API => Http::response($this->answer('はい'))]);
 
         $messages = [];
         for ($i = 1; $i <= 10; $i++) {
@@ -207,7 +210,7 @@ class Genba3dChatTest extends TestCase
             ->assertOk();
 
         Http::assertSent(function ($request): bool {
-            $sent = $request->data()['messages'];
+            $sent = $request->data()['input'];
 
             return count($sent) === 9
                 && $sent[0] === ['role' => 'user', 'content' => '質問7']
@@ -238,7 +241,7 @@ class Genba3dChatTest extends TestCase
     public function test_daily_limit_per_user_stops_further_questions(): void
     {
         config(['genba3d.chat.daily_limit_per_user' => 2]);
-        Http::fake([self::API => Http::response(['content' => [['type' => 'text', 'text' => 'はい']]], 200)]);
+        Http::fake([self::API => Http::response($this->answer('はい'))]);
         $url = route('genba3d.ask', ['site' => self::SITE]);
 
         $this->withSession(['login_user_id' => 3])->postJson($url, $this->question('1回目'))->assertOk()->assertJson(['remaining' => 1]);
@@ -254,7 +257,7 @@ class Genba3dChatTest extends TestCase
     public function test_daily_limit_for_everyone_stops_further_questions(): void
     {
         config(['genba3d.chat.daily_limit_total' => 1]);
-        Http::fake([self::API => Http::response(['content' => [['type' => 'text', 'text' => 'はい']]], 200)]);
+        Http::fake([self::API => Http::response($this->answer('はい'))]);
         $url = route('genba3d.ask', ['site' => self::SITE]);
 
         $this->withSession(['login_user_id' => 5])->postJson($url, $this->question('1回目'))->assertOk();
@@ -267,11 +270,15 @@ class Genba3dChatTest extends TestCase
     {
         config(['genba3d.chat.daily_limit_per_user' => 1]);
         Http::fakeSequence(self::API)
-            ->push(['type' => 'error', 'error' => ['type' => 'overloaded_error', 'message' => 'Overloaded']], 529)
-            ->push(['content' => []], 200)
-            ->push(['content' => [['type' => 'text', 'text' => 'はい']]], 200);
+            ->push(['error' => ['code' => 'invalid_api_key', 'message' => 'secret-key-fragment']], 401)
+            ->push(['error' => ['message' => 'Overloaded']], 503)
+            ->push(['status' => 'completed', 'output' => []], 200)
+            ->push($this->answer('はい'), 200);
         $url = route('genba3d.ask', ['site' => self::SITE]);
 
+        $this->withSession(['login_user_id' => 8])->postJson($url, $this->question('質問'))
+            ->assertStatus(503)
+            ->assertExactJson(['message' => 'AIの接続設定を確認する必要があります。管理者にお問い合わせください。']);
         // API のエラーと、本文が空の回答は、どちらも「受け取れなかった」として扱う
         $this->withSession(['login_user_id' => 8])->postJson($url, $this->question('質問'))->assertStatus(502);
         $this->withSession(['login_user_id' => 8])->postJson($url, $this->question('質問'))->assertStatus(502);
@@ -288,6 +295,18 @@ class Genba3dChatTest extends TestCase
             ->assertNotFound();
 
         Http::assertNothingSent();
+    }
+
+    private function answer(string $text): array
+    {
+        return [
+            'status' => 'completed',
+            'output' => [[
+                'type' => 'message',
+                'role' => 'assistant',
+                'content' => [['type' => 'output_text', 'text' => $text]],
+            ]],
+        ];
     }
 
     /** @return array{messages: list<array{role: string, content: string}>} */
