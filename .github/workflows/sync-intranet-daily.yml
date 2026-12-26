@@ -21,7 +21,7 @@ on:
         default: false
         type: boolean
       photos_only:
-        description: '工務会議用の写真補完だけ実行（12/25正午まで）'
+        description: '直近7日間の掲示板写真だけを補完（予定表・AI要約は実行しない）'
         required: false
         default: false
         type: boolean
@@ -105,6 +105,7 @@ jobs:
           cd '${{ secrets.XSERVER_DEPLOY_PATH }}'
           SYNC_ARGS=(
             intranet:sync-daily
+            --recent-photos
             "--user=$HIWARE_USER"
             "--password-file=$PASSWORD_FILE"
           )
@@ -112,26 +113,10 @@ jobs:
             SYNC_ARGS+=("--date=$TARGET_DATE")
           fi
           if [ "$DRY_RUN" = 'true' ]; then
-            SYNC_ARGS+=(--dry-run)
+            SYNC_ARGS+=(--dry-run --photo-limit=3)
           fi
-
-          # 工務会議前まで。対象日は投稿・返信ごとに判定する。
-          NOW_JST=$(TZ=Asia/Tokyo date +%Y%m%d%H)
-          if [ "$NOW_JST" -ge 2026121800 ] && [ "$NOW_JST" -lt 2026122512 ] && [ -f app/Services/HiWarePhotoSync.php ]; then
-            SYNC_ARGS+=(--photos-from=2026-12-01 --photos-until=2026-12-24)
-            if [ "$PHOTOS_ONLY" = 'true' ]; then
-              SYNC_ARGS+=(--skip-board --skip-schedule --skip-summary)
-            fi
-            if [ "$DRY_RUN" = 'true' ]; then
-              SYNC_ARGS+=(--photo-limit=3)
-            elif [ "$NOW_JST" -ge 2026122500 ]; then
-              SYNC_ARGS+=(--photo-limit=500)
-            else
-              SYNC_ARGS+=(--photo-limit=100)
-            fi
-          elif [ "$PHOTOS_ONLY" = 'true' ]; then
-            echo "::error::写真同期の対象期間外です。"
-            exit 1
+          if [ "$PHOTOS_ONLY" = 'true' ]; then
+            SYNC_ARGS+=(--skip-board --skip-schedule --skip-summary)
           fi
           /opt/php-8.3/bin/php artisan "${SYNC_ARGS[@]}"
           REMOTE_SCRIPT

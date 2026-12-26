@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Exceptions\HiWareAuthenticationException;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
@@ -16,10 +17,10 @@ class HiWarePhotoSync
     ) {}
 
     /** @return array{listed:int,checked:int,remaining:int,images:int,errors:int} */
-    public function run(string $from, string $until, bool $dryRun, int $limit, callable $log): array
+    public function run(string $from, string $until, bool $dryRun, int $limit, callable $log, bool $rolling = false): array
     {
         $disk = Storage::disk('local');
-        $prefix = "hiware-photo-sync/$from-$until";
+        $prefix = $rolling ? 'hiware-photo-sync/recent' : "hiware-photo-sync/$from-$until";
         $today = now('Asia/Tokyo')->toDateString();
         $start = time();
         $items = [];
@@ -45,9 +46,12 @@ class HiWarePhotoSync
                 if (! preg_match('/^\d{15}$/D', $id)) {
                     throw new RuntimeException('不正な投稿番号です。');
                 }
-                // 一覧の更新日を取得できない場合は、終了日を過ぎてから全件を再確認。
-                // 当日中に追加された返信写真も拾い、既存画像はダウンロードしない。
-                $item['stamp'] = $stamp ?: ($today > $until ? 'final' : ($page === 1 ? 'recent-'.str_replace('-', '', $today) : 'history'));
+                // 期間指定の一括補完では終了後に日時不明の投稿を再確認する。
+                if (! $rolling && $stamp === '') {
+                    $stamp = $today > $until ? 'final' : ($page === 1 ? 'recent-'.str_replace('-', '', $today) : 'history');
+                }
+                $item['stamp'] = $stamp ?: 'undated';
+                $item['first_page'] = $page === 1;
                 $items[$id] = $item;
             }
             $older = $recent === 0;
@@ -74,14 +78,25 @@ class HiWarePhotoSync
                 throw new RuntimeException('取得範囲が上限を超えました。日付と一覧の並び順を確認してください。');
             }
         }
-        $queue = [];
+        // 継続補完は日付ごとのファイルを増やさず、当日分の進捗だけを一時保存。
+        // 一覧の日時が取れないため、先頭ページは同じ日でも毎回返信まで見直す。
+        $cacheKey = "hiware-photo-sync:recent:$until";
+        $seen = $rolling ? Cache::get($cacheKey, []) : [];
+        $queue = $recheck = [];
         foreach ($items as $id => $item) {
             $stamp = $item['stamp'];
-            if ($stamp !== '' && $disk->get("$prefix/$id.txt") === $stamp) {
+            $previous = $rolling ? ($seen[$id] ?? null) : $disk->get("$prefix/$id.txt");
+            if ($previous === $stamp) {
+                if ($rolling && $item['first_page']) {
+                    $recheck[$id] = $item;
+                }
+
                 continue;
             }
             $queue[$id] = $item;
         }
+        // 取得上限や時間切れでも未確認の投稿が後回しになり続けないようにする。
+        $queue += $recheck;
         $listed = count($items);
         $remaining = count($queue);
         $log("写真同期 $from ～ $until : 一覧対象 {$listed}件 / 未確認 {$remaining}件");
@@ -115,7 +130,9 @@ class HiWarePhotoSync
                         $result = $this->importer->import($record, $root, preserveExisting: true);
                         $count = $result['attachments'];
                     }
-                    if (! $disk->put("$prefix/$id.txt", $item['stamp'])) {
+                    if ($rolling) {
+                        $seen[$id] = $item['stamp'];
+                    } elseif (! $disk->put("$prefix/$id.txt", $item['stamp'])) {
                         throw new RuntimeException('同期記録を保存できません。');
                     }
                 }
@@ -128,6 +145,7 @@ class HiWarePhotoSync
             } catch (HiWareAuthenticationException $e) {
                 throw $e;
             } catch (\Throwable $e) {
+                unset($seen[$id]);
                 $errors++;
                 $reason = get_class($e) === RuntimeException::class ? explode(':', $e->getMessage())[0] : get_class($e);
                 $log("写真同期失敗 {$id} : ".$reason);
@@ -137,6 +155,10 @@ class HiWarePhotoSync
             } finally {
                 File::deleteDirectory($root);
             }
+        }
+
+        if ($rolling && ! $dryRun) {
+            Cache::put($cacheKey, $seen, now()->addDay());
         }
 
         return compact('listed', 'checked', 'remaining', 'images', 'errors');

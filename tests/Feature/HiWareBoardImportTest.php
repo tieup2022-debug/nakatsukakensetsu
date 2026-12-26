@@ -2,8 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Services\HiWareBoardCrawler;
 use App\Services\HiWareBoardImportService;
+use App\Services\HiWarePhotoSync;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Schema;
@@ -117,7 +120,7 @@ class HiWareBoardImportTest extends TestCase
         ];
         $importer = app(HiWareBoardImportService::class);
         $importer->import(['body' => 'DX本文'] + $record, $this->exportRoot, skipAttachments: true);
-        $crawler = \Mockery::mock(\App\Services\HiWareBoardCrawler::class);
+        $crawler = \Mockery::mock(HiWareBoardCrawler::class);
         $crawler->shouldReceive('listPage')->times(3)->andReturn(['page' => 1, 'total_pages' => 1, 'threads' => [$entry]]);
         $crawler->shouldReceive('thread')->twice()->andReturn($record);
         $crawler->shouldReceive('download')->times(4)->andReturnUsing(function ($url, $file) {
@@ -126,7 +129,7 @@ class HiWareBoardImportTest extends TestCase
 
             return ['size' => filesize($file), 'mime_type' => 'application/octet-stream'];
         });
-        $service = new \App\Services\HiWarePhotoSync($crawler, $importer);
+        $service = new HiWarePhotoSync($crawler, $importer);
         $run = fn ($dry) => $service->run('2026-12-01', '2026-12-24', $dry, 3, fn ($line) => null);
         $this->assertSame(2, $run(true)['images']);
         $this->assertDatabaseCount('t_board_attachments', 0);
@@ -149,7 +152,7 @@ class HiWareBoardImportTest extends TestCase
 
     public function test_missing_list_dates_use_reply_dates_and_stop_on_older_page(): void
     {
-        $crawler = \Mockery::mock(\App\Services\HiWareBoardCrawler::class);
+        $crawler = \Mockery::mock(HiWareBoardCrawler::class);
         foreach ([1 => '2026-12-24', 2 => '2026-11-28'] as $page => $day) {
             $id = sprintf('%015d', $page);
             $url = 'http://intra.e-nakatsuka.com/cgi-bin/Board/wb_Threadcont.exe?board/gyomu.ini+g+'.$id.'+0';
@@ -160,10 +163,92 @@ class HiWareBoardImportTest extends TestCase
                 'replies' => [['created_at' => $day.' 10:00:00']],
             ]);
         }
-        $service = new \App\Services\HiWarePhotoSync($crawler, app(HiWareBoardImportService::class));
+        $service = new HiWarePhotoSync($crawler, app(HiWareBoardImportService::class));
         $result = $service->run('2026-12-01', '2026-12-24', true, 5, fn ($line) => null);
         $this->assertSame(2, $result['checked']);
         $this->assertSame(0, $result['errors']);
+    }
+
+    public function test_rolling_photo_sync_picks_up_late_replies_after_the_meeting_without_duplicate_downloads(): void
+    {
+        (require database_path('migrations/2026_08_27_000001_add_ai_analysis_to_board_attachments.php'))->up();
+        config(['daily_dashboard.sync.user' => 'user', 'daily_dashboard.sync.password' => 'pass']);
+        $this->travelTo(Carbon::parse('2026-12-26 17:00:00', 'Asia/Tokyo'));
+        $entry = $this->photoEntry(14);
+        $photo = ['index' => 1, 'original_name' => 'work.png', 'source_url' => 'http://intra.e-nakatsuka.com/cgi-bin/Board/ShowData.exe?work.png'];
+        $record = $entry + [
+            'created_at' => '2026-12-25 22:00:00', 'attachments' => [$photo], 'replies' => [],
+        ];
+        $crawler = $this->mock(HiWareBoardCrawler::class);
+        $crawler->shouldReceive('login')->times(3);
+        $crawler->shouldReceive('listPage')->with(1)->times(3)->andReturn(['page' => 1, 'total_pages' => 1, 'threads' => [$entry]]);
+        $crawler->shouldReceive('thread')->with($entry['detail_url'])->andReturnUsing(function () use (&$record) {
+            return $record;
+        });
+        $crawler->shouldReceive('download')->twice()->andReturnUsing(function ($url, $file) {
+            File::ensureDirectoryExists(dirname($file));
+            file_put_contents($file, base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='));
+
+            return [];
+        });
+        $run = fn () => $this->artisan('intranet:sync-daily', [
+            '--recent-photos' => true, '--skip-board' => true, '--skip-schedule' => true, '--skip-summary' => true,
+        ]);
+        $run()->expectsOutputToContain('写真同期 2026-12-20 ～ 2026-12-26')->assertSuccessful();
+        $this->assertDatabaseCount('t_board_attachments', 1);
+        $this->travel(15)->minutes();
+        $record['replies'][] = ['legacy_id' => '000000000000015', 'created_at' => '2026-12-26 17:09:00', 'attachments' => [$photo]];
+        $run()->expectsOutputToContain('写真 1枚 / 残り 0件 / 失敗 0件')->assertSuccessful();
+        $run()->expectsOutputToContain('写真 0枚 / 残り 0件 / 失敗 0件')->assertSuccessful();
+        $this->assertDatabaseCount('t_board_attachments', 2);
+        $this->assertDatabaseHas('t_board_attachments', ['legacy_id' => '000000000000015:001', 'ai_analysis_status' => 'unprocessed']);
+    }
+
+    public function test_rolling_window_uses_japanese_dates_across_years_and_rejects_conflicting_options(): void
+    {
+        (require database_path('migrations/2026_08_27_000001_add_ai_analysis_to_board_attachments.php'))->up();
+        $this->travelTo(Carbon::parse('2026-12-31 15:01:00', 'UTC'));
+        config(['daily_dashboard.sync.user' => 'user', 'daily_dashboard.sync.password' => 'pass']);
+        $entry = $this->photoEntry(31);
+        $entry['last_activity_at'] = '2026-12-25 23:59:59';
+        $crawler = $this->mock(HiWareBoardCrawler::class);
+        $crawler->shouldReceive('login')->once();
+        $crawler->shouldReceive('listPage')->once()->andReturn(['page' => 1, 'total_pages' => 1, 'threads' => [$entry]]);
+        $args = ['--recent-photos' => true, '--skip-board' => true, '--skip-schedule' => true, '--skip-summary' => true];
+        $this->artisan('intranet:sync-daily', $args + ['--photos-from' => '2026-12-01'])->assertFailed();
+        $this->artisan('intranet:sync-daily', $args + ['--dry-run' => true])
+            ->expectsOutputToContain('写真同期 2026-12-26 ～ 2027-01-01 : 一覧対象 0件')
+            ->assertSuccessful();
+    }
+
+    public function test_rolling_sync_prioritizes_unchecked_threads_and_revisits_older_pages_next_day(): void
+    {
+        $crawler = $this->mock(HiWareBoardCrawler::class);
+        foreach ([1, 2] as $page) {
+            $entry = $this->photoEntry($page);
+            $entry['last_activity_at'] = '2026-12-26 09:00:00';
+            $crawler->shouldReceive('listPage')->with($page)->times(4)->andReturn(['page' => $page, 'total_pages' => 2, 'threads' => [$entry]]);
+            $crawler->shouldReceive('thread')->with($entry['detail_url'])->times($page === 1 ? 3 : 2)
+                ->andReturn($entry + ['created_at' => '2026-12-26 09:00:00', 'replies' => []]);
+        }
+        $sync = app(HiWarePhotoSync::class);
+        $run = fn ($day, $limit) => $sync->run('2026-12-21', $day, false, $limit, fn ($line) => null, rolling: true);
+        $this->assertSame(1, $run('2026-12-26', 1)['remaining']);
+        $this->assertSame(1, $run('2026-12-26', 1)['remaining']);
+        $this->assertSame(1, $run('2026-12-26', 20)['checked']);
+        $this->assertSame(2, $run('2026-12-27', 20)['checked']);
+    }
+
+    private function photoEntry(int $n): array
+    {
+        $id = sprintf('%015d', $n);
+
+        return [
+            'legacy_id' => $id,
+            'title' => '日報',
+            'last_activity_at' => null,
+            'detail_url' => 'http://intra.e-nakatsuka.com/cgi-bin/Board/wb_Threadcont.exe?board/gyomu.ini+g+'.$id.'+0',
+        ];
     }
 
     public function test_it_rejects_an_attachment_without_a_downloaded_path(): void

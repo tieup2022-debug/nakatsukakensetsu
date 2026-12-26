@@ -22,7 +22,7 @@ $intranetSyncEnabled = fn (): bool => (bool) config('daily_dashboard.sync.enable
 
 // .github/workflows/sync-intranet-daily.yml の実行時刻（UTC）と合わせる。
 foreach (['05:45', '06:30', '12:15', '17:00', '17:15', '17:30', '17:45', '19:00'] as $syncTime) {
-    Schedule::command('intranet:sync-daily')
+    Schedule::command('intranet:sync-daily --recent-photos')
         ->timezone('Asia/Tokyo')
         ->dailyAt($syncTime)
         ->withoutOverlapping(15)

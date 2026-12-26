@@ -28,9 +28,10 @@ class SyncIntranetDailyCommand extends Command
                             {--skip-board : 掲示板同期をスキップ}
                             {--skip-schedule : 事務所予定表の同期をスキップ}
                             {--skip-summary : ダッシュボードサマリー再生成をスキップ}
+                            {--recent-photos : 日本時間の当日を含む直近7日間の写真を継続補完}
                             {--photos-from= : 写真を補完する開始日（YYYY-MM-DD）}
                             {--photos-until= : 写真を補完する終了日（YYYY-MM-DD）}
-                            {--photo-limit=50 : 一回に写真の有無を確認する投稿数}
+                            {--photo-limit= : 一回に写真の有無を確認する投稿数（通常50件、継続補完は200件）}
                             {--dry-run : DB書き込みを行わず取得件数のみ確認}';
 
     protected $description = '旧Hi-WARE掲示板の最新投稿と事務所予定表を同期し、今日の現場ダッシュボードを更新します。';
@@ -47,6 +48,17 @@ class SyncIntranetDailyCommand extends Command
         $dryRun = (bool) $this->option('dry-run');
         $from = (string) $this->option('photos-from');
         $until = (string) $this->option('photos-until');
+        $recent = (bool) $this->option('recent-photos');
+        if ($recent) {
+            if ($from !== '' || $until !== '') {
+                $this->error('--recent-photos と写真の開始日・終了日は同時に指定できません。');
+
+                return self::FAILURE;
+            }
+            $today = now('Asia/Tokyo');
+            $from = $today->copy()->subDays(6)->toDateString();
+            $until = $today->toDateString();
+        }
         $photos = $from !== '' || $until !== '';
         if ($photos && validator(['from' => $from, 'until' => $until], [
             'from' => 'required|date_format:Y-m-d',
@@ -101,7 +113,8 @@ class SyncIntranetDailyCommand extends Command
 
             if ($photos) {
                 $sync = new HiWarePhotoSync($crawler, $importService);
-                $result = $sync->run($from, $until, $dryRun, max(1, min(500, (int) $this->option('photo-limit'))), fn ($line) => $this->line($line));
+                $limit = (int) ($this->option('photo-limit') ?? ($recent ? 200 : 50));
+                $result = $sync->run($from, $until, $dryRun, max(1, min(500, $limit)), fn ($line) => $this->line($line), $recent);
                 $this->info(sprintf('%s: 確認 %d件 / 写真 %d枚 / 残り %d件 / 失敗 %d件',
                     $dryRun ? '写真検証のみ' : '写真追加', $result['checked'], $result['images'], $result['remaining'], $result['errors']));
                 if (! $sync->verifyGallery($from, $until, fn ($line) => $this->line($line)) || $result['errors']) {
