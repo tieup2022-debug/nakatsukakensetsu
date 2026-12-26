@@ -1,10 +1,27 @@
-@if ($unreadOnly)
-    <p class="small text-muted mb-2">{{ $keyword !== '' ? '「'.$keyword.'」の検索結果：' : '' }}未読 {{ number_format($threads->total()) }}件</p>
-@elseif ($keyword !== '')
-    <p class="small text-muted mb-2">「{{ $keyword }}」の検索結果：{{ number_format($threads->total()) }}件</p>
-@else
-    <p class="small text-muted mb-2">全{{ number_format($threads->total()) }}件</p>
-@endif
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+    <p class="small text-muted mb-0">
+        @if ($unreadOnly)
+            {{ $keyword !== '' ? '「'.$keyword.'」の検索結果：' : '' }}未読 {{ number_format($threads->total()) }}件
+        @elseif ($keyword !== '')
+            「{{ $keyword }}」の検索結果：{{ number_format($threads->total()) }}件
+        @else
+            全{{ number_format($threads->total()) }}件
+        @endif
+    </p>
+    @if ($threads->total() > 0)
+        <form method="post" action="{{ route('board.read-all') }}"
+              onsubmit="return confirm('検索条件や表示ページにかかわらず、掲示板のすべての投稿を既読にしますか？\n自分の既読状態だけが変わります。この操作は元に戻せません。')">
+            @csrf
+            @if ($keyword !== '')
+                <input type="hidden" name="q" value="{{ $keyword }}">
+            @endif
+            @if ($unreadOnly)
+                <input type="hidden" name="unread" value="1">
+            @endif
+            <button class="btn btn-sm btn-outline-secondary" type="submit">すべて既読にする</button>
+        </form>
+    @endif
+</div>
 
 <div class="card border-0 shadow-sm overflow-hidden">
     <div class="table-responsive d-none d-md-block">

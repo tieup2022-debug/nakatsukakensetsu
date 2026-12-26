@@ -39,6 +39,19 @@ class BoardController extends Controller
         ]);
     }
 
+    public function markAllRead(Request $request)
+    {
+        $user = $this->currentUser($request);
+        $filters = $request->validate([
+            'q' => ['nullable', 'string', 'max:100'],
+            'unread' => ['nullable', 'boolean'],
+        ]);
+        $this->board->markAllRead((int) $user->id);
+
+        return redirect()->route('board.index', $filters)
+            ->with('status', '掲示板の投稿をすべて既読にしました。');
+    }
+
     public function images(Request $request)
     {
         $sort = $request->query('sort', 'newest');

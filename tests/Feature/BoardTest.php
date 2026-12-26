@@ -38,6 +38,7 @@ class BoardTest extends TestCase
         $imageAnalysisMigration = require database_path('migrations/2026_08_27_000001_add_ai_analysis_to_board_attachments.php');
         $imageAnalysisMigration->up();
         (require database_path('migrations/2026_12_26_000001_create_board_thread_reads_table.php'))->up();
+        (require database_path('migrations/2026_12_26_000002_create_board_read_checkpoints_table.php'))->up();
 
         DB::table('m_user')->insert([
             [
@@ -147,6 +148,73 @@ class BoardTest extends TestCase
             ->assertSee('unread=1')->assertSee('q='.rawurlencode('日報'));
         $this->get(route('board.index', $filters + ['page' => 2]))->assertOk()
             ->assertSee('日報 1')->assertDontSee('日報 51')->assertDontSee('確認済み');
+    }
+
+    public function test_mark_all_read_is_personal_and_covers_all_pages_even_with_a_search_filter(): void
+    {
+        $url = route('board.read-all');
+        $this->post($url)->assertRedirect(route('login'));
+        $this->withSession(['login_user_id' => 3])->get($url)->assertStatus(405);
+        $this->assertDatabaseCount('t_board_read_checkpoints', 0);
+
+        for ($n = 0; $n < 51; $n++) {
+            $this->insertThread(2);
+        }
+        $id = $this->insertThread(2);
+        DB::table('t_board_threads')->where('id', $id)->update(['title' => '工事日報']);
+        $filters = ['q' => '工事日報', 'unread' => 1];
+        $this->get(route('board.index', $filters), ['X-Requested-With' => 'XMLHttpRequest'])
+            ->assertOk()->assertSee('未読 1件')->assertSee('すべて既読にする')
+            ->assertSee('検索条件や表示ページにかかわらず')->assertSee('action="'.$url.'"', false)
+            ->assertSee('name="_token"', false);
+        $this->post($url, $filters + ['user_id' => 2, 'last_thread_id' => 9999])
+            ->assertRedirect(route('board.index', $filters))->assertSessionHas('status');
+        $this->assertDatabaseHas('t_board_read_checkpoints', [
+            'user_id' => 3, 'last_thread_id' => $id, 'last_reply_id' => 0, 'last_attachment_id' => 0,
+        ]);
+        $this->assertDatabaseCount('t_board_read_checkpoints', 1);
+        $this->assertDatabaseCount('t_board_thread_reads', 0);
+        $this->assertSame(0, (int) DB::table('t_board_threads')->sum('view_count'));
+        $unread = route('board.index', ['unread' => 1]);
+        $this->get($unread)->assertOk()->assertSee('未読 0件')->assertDontSee('すべて既読にする');
+        $this->get(route('board.index', ['page' => 2]))->assertSee('>既読</span>', false)
+            ->assertDontSee('>未読</span>', false);
+        $this->withSession(['login_user_id' => 2])->get($unread)->assertOk()->assertSee('未読 52件');
+    }
+
+    public function test_only_activity_after_the_last_bulk_read_is_unread_until_viewed_or_cleared_again(): void
+    {
+        $this->freezeTime();
+        $board = app(BoardService::class);
+        $withReplies = $this->insertThread(2);
+        $withPhotos = $this->insertThread(2);
+        $addPhoto = fn (int $id) => DB::table('t_board_attachments')->insertGetId([
+            'thread_id' => $id, 'path' => 'board/work.jpg', 'original_name' => 'work.jpg',
+            'mime_type' => 'image/jpeg', 'created_at' => now()->subDays(3),
+        ]);
+        $board->createReply($withReplies, 2, '投稿者', '既存の返信');
+        $addPhoto($withPhotos);
+        $this->withSession(['login_user_id' => 3]);
+        $this->get(route('board.show', ['thread' => $withReplies]))->assertOk();
+        $unread = fn () => $board->paginateThreads('', viewerUserId: 3, unreadOnly: true);
+        $this->post(route('board.read-all'))->assertRedirect(route('board.index'));
+        $board->toggleLike($withPhotos, 2);
+        $this->assertSame(0, $unread()->total());
+
+        $new = $this->insertThread(2);
+        DB::table('t_board_threads')->where('id', $new)->update(['created_at' => now()->subYear()]);
+        $board->createReply($withReplies, 2, '投稿者', '新しい返信');
+        $board->createReply($withReplies, 2, '投稿者', '追加の返信');
+        $addPhoto($withReplies);
+        $addPhoto($withPhotos);
+        $this->assertEqualsCanonicalizing([$new, $withReplies, $withPhotos], $unread()->pluck('id')->all());
+        $this->get(route('board.show', ['thread' => $withReplies]))->assertOk();
+        $this->assertEqualsCanonicalizing([$new, $withPhotos], $unread()->pluck('id')->all());
+        $this->post(route('board.read-all'))->assertRedirect(route('board.index'));
+        $this->assertSame(0, $unread()->total());
+        $this->assertDatabaseCount('t_board_read_checkpoints', 1);
+        $addPhoto($withReplies);
+        $this->assertSame([$withReplies], $unread()->pluck('id')->all());
     }
 
     public function test_user_can_create_search_and_view_a_thread_with_an_attachment(): void

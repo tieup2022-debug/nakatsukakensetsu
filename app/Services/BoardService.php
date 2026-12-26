@@ -59,6 +59,17 @@ class BoardService
                               THEN stats.latest_reply_jst ELSE $activity END as activity_jst");
     }
 
+    public function markAllRead(int $userId): void
+    {
+        // 日付が古いintraの投稿もあるため、操作時点のDXの登録IDを1人1行で記録する。
+        DB::table('t_board_read_checkpoints')->upsert([
+            'user_id' => $userId,
+            'last_thread_id' => DB::raw('(SELECT COALESCE(MAX(id), 0) FROM t_board_threads)'),
+            'last_reply_id' => DB::raw('(SELECT COALESCE(MAX(id), 0) FROM t_board_replies)'),
+            'last_attachment_id' => DB::raw('(SELECT COALESCE(MAX(id), 0) FROM t_board_attachments)'),
+        ], ['user_id'], ['last_thread_id', 'last_reply_id', 'last_attachment_id']);
+    }
+
     public function paginateThreads(
         ?string $keyword,
         int $perPage = 50,
@@ -82,7 +93,6 @@ class BoardService
 
         $query = $this->threadsWithActivity()
             ->leftJoinSub($read, 'viewed', 'viewed.thread_id', '=', 'threads.id')
-            ->selectRaw('viewed.thread_id IS NOT NULL as is_read')
             ->selectSub(
                 DB::table('t_board_likes')
                     ->selectRaw('COUNT(*)')
@@ -92,8 +102,22 @@ class BoardService
             ->orderByDesc('activity_jst')
             ->orderByDesc('threads.id');
 
+        $isRead = 'viewed.thread_id IS NOT NULL';
+        $bindings = [];
+        $checkpoint = DB::table('t_board_read_checkpoints')->where('user_id', $viewerUserId)->first();
+        if ($checkpoint) {
+            // 一括既読後に返信・添付が増えた投稿は個別の既読状態で判定。UNIONで同じ投稿を1件にまとめる。
+            $changed = DB::table('t_board_replies')->select('thread_id')
+                ->where('id', '>', $checkpoint->last_reply_id)
+                ->union(DB::table('t_board_attachments')->select('thread_id')
+                    ->where('id', '>', $checkpoint->last_attachment_id));
+            $query->leftJoinSub($changed, 'changed', 'changed.thread_id', '=', 'threads.id');
+            $isRead .= ' OR (threads.id <= ? AND changed.thread_id IS NULL)';
+            $bindings[] = $checkpoint->last_thread_id;
+        }
+        $query->selectRaw("($isRead) as is_read", $bindings);
         if ($unreadOnly) {
-            $query->whereNull('viewed.thread_id');
+            $query->whereRaw("NOT ($isRead)", $bindings);
         }
 
         $keyword = trim((string) $keyword);

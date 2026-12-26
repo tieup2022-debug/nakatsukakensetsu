@@ -68,6 +68,7 @@ Route::middleware('nakatsuka.auth')->group(function (): void {
     Route::get('/board/images', [BoardController::class, 'images'])->name('board.images');
     Route::get('/board/create', [BoardController::class, 'create'])->name('board.create');
     Route::post('/board', [BoardController::class, 'store'])->name('board.store');
+    Route::post('/board/read-all', [BoardController::class, 'markAllRead'])->name('board.read-all');
     Route::get('/board/attachments/{attachment}', [BoardController::class, 'attachment'])->name('board.attachments.show')->where('attachment', '[0-9]+');
     Route::get('/board/{thread}', [BoardController::class, 'show'])->name('board.show')->where('thread', '[0-9]+');
     Route::post('/board/{thread}/replies', [BoardController::class, 'reply'])->name('board.replies.store')->where('thread', '[0-9]+');
