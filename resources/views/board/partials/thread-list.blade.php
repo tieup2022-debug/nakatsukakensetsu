@@ -1,4 +1,6 @@
-@if ($keyword !== '')
+@if ($unreadOnly)
+    <p class="small text-muted mb-2">{{ $keyword !== '' ? '「'.$keyword.'」の検索結果：' : '' }}未読 {{ number_format($threads->total()) }}件</p>
+@elseif ($keyword !== '')
     <p class="small text-muted mb-2">「{{ $keyword }}」の検索結果：{{ number_format($threads->total()) }}件</p>
 @else
     <p class="small text-muted mb-2">全{{ number_format($threads->total()) }}件</p>
@@ -19,8 +21,8 @@
                 @forelse ($threads as $thread)
                     <tr>
                         <td>
-                            <a href="{{ route('board.show', ['thread' => $thread->id]) }}" class="fw-semibold text-decoration-none stretched-link-scope">
-                                {{ $thread->title }}
+                            <a href="{{ route('board.show', ['thread' => $thread->id]) }}" class="text-decoration-none stretched-link-scope">
+                                @include('board.partials.thread-title')
                             </a>
                             @if ((int) $thread->reply_count > 0)
                                 <span class="badge rounded-pill text-bg-light border ms-1">返信 {{ number_format($thread->reply_count) }}</span>
@@ -47,7 +49,7 @@
     <div class="d-md-none list-group list-group-flush">
         @forelse ($threads as $thread)
             <a href="{{ route('board.show', ['thread' => $thread->id]) }}" class="list-group-item list-group-item-action py-3">
-                <div class="fw-semibold mb-1">{{ $thread->title }}</div>
+                <div class="mb-1">@include('board.partials.thread-title')</div>
                 <div class="d-flex flex-wrap gap-2 small text-muted">
                     <span>{{ $thread->author_name }}</span>
                     <span>👁 {{ number_format($thread->view_count) }}</span>

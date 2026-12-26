@@ -35,10 +35,17 @@
                         aria-controls="board-search-results"
                     >
                 </div>
+                <div class="col-auto me-1">
+                    <div class="form-check mb-0">
+                        <input id="board-unread" class="form-check-input" type="checkbox" name="unread" value="1"
+                               @checked($unreadOnly) aria-controls="board-search-results">
+                        <label for="board-unread" class="form-check-label">未読のみ</label>
+                    </div>
+                </div>
                 <div class="col-auto">
                     <button class="btn btn-outline-primary" type="submit">検索</button>
                 </div>
-                <div id="board-search-clear" class="col-auto{{ $keyword === '' ? ' d-none' : '' }}">
+                <div id="board-search-clear" class="col-auto{{ $keyword === '' && ! $unreadOnly ? ' d-none' : '' }}">
                     <button class="btn btn-outline-secondary" type="button">解除</button>
                 </div>
             </div>
@@ -56,6 +63,7 @@
         document.addEventListener('DOMContentLoaded', function () {
             var form = document.getElementById('board-search-form');
             var input = document.getElementById('board-keyword');
+            var unread = document.getElementById('board-unread');
             var results = document.getElementById('board-search-results');
             var clear = document.getElementById('board-search-clear');
             var feedback = document.getElementById('board-search-feedback');
@@ -65,13 +73,18 @@
 
             if (!form || !input || !results || !clear || !feedback || !window.fetch) return;
 
-            function search() {
+            function search(restorePage) {
                 var keyword = input.value.trim();
                 var url = new URL(form.action, window.location.origin);
                 var controller = new AbortController();
 
                 if (keyword !== '') {
                     url.searchParams.set('q', keyword);
+                }
+                if (unread.checked) url.searchParams.set('unread', '1');
+                if (restorePage) {
+                    var page = new URL(window.location.href).searchParams.get('page');
+                    if (page) url.searchParams.set('page', page);
                 }
 
                 if (request) request.abort();
@@ -93,7 +106,7 @@
                     })
                     .then(function (html) {
                         results.innerHTML = html;
-                        clear.classList.toggle('d-none', keyword === '');
+                        clear.classList.toggle('d-none', keyword === '' && !unread.checked);
                         window.history.replaceState({}, '', url.toString());
                     })
                     .catch(function (error) {
@@ -113,7 +126,7 @@
             function scheduleSearch() {
                 window.clearTimeout(timer);
                 if (request) request.abort();
-                clear.classList.toggle('d-none', input.value.trim() === '');
+                clear.classList.toggle('d-none', input.value.trim() === '' && !unread.checked);
                 timer = window.setTimeout(search, 300);
             }
 
@@ -129,6 +142,14 @@
             input.addEventListener('input', function () {
                 if (!composing) scheduleSearch();
             });
+            unread.addEventListener('change', function () {
+                window.clearTimeout(timer);
+                search();
+            });
+            // ブラウザの「戻る」で一覧がキャッシュから復元された場合も既読状態を更新。
+            window.addEventListener('pageshow', function (event) {
+                if (event.persisted) search(true);
+            });
             form.addEventListener('submit', function (event) {
                 event.preventDefault();
                 window.clearTimeout(timer);
@@ -136,6 +157,7 @@
             });
             clear.querySelector('button').addEventListener('click', function () {
                 input.value = '';
+                unread.checked = false;
                 input.focus();
                 window.clearTimeout(timer);
                 search();

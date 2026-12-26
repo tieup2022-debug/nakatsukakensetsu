@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Services\BoardService;
+use App\Services\HiWareBoardImportService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -35,6 +37,7 @@ class BoardTest extends TestCase
         $legacyMigration->up();
         $imageAnalysisMigration = require database_path('migrations/2026_08_27_000001_add_ai_analysis_to_board_attachments.php');
         $imageAnalysisMigration->up();
+        (require database_path('migrations/2026_12_26_000001_create_board_thread_reads_table.php'))->up();
 
         DB::table('m_user')->insert([
             [
@@ -65,6 +68,85 @@ class BoardTest extends TestCase
 
         $this->get(route('board.images'))
             ->assertRedirect(route('login'));
+    }
+
+    public function test_read_state_is_private_to_the_viewer_and_requires_opening_the_article(): void
+    {
+        $id = $this->insertThread(2);
+        $url = route('board.show', ['thread' => $id]);
+        $list = route('board.index', ['q' => 'テスト', 'user_id' => 1]);
+        $this->withSession(['login_user_id' => 3]);
+        $this->get($list)->assertOk()->assertSee('>未読</span>', false)->assertDontSee('>既読</span>', false);
+        $this->head($url)->assertOk();
+        $this->get($url, ['Sec-Purpose' => 'prefetch'])->assertOk();
+        $this->get(route('board.show', ['thread' => 99999]))->assertNotFound();
+        $this->postJson(route('board.like', ['thread' => $id]))->assertOk();
+        $this->assertDatabaseCount('t_board_thread_reads', 0);
+
+        $this->get($url)->assertOk();
+        $this->get($url)->assertOk();
+        $this->assertDatabaseCount('t_board_thread_reads', 1);
+        $this->assertDatabaseHas('t_board_thread_reads', ['user_id' => 3, 'thread_id' => $id]);
+        $this->assertDatabaseHas('t_board_threads', ['id' => $id, 'view_count' => 2]);
+        $this->assertSame(2, substr_count($this->get($list)->getContent(), '>既読</span>'));
+        $this->withSession(['login_user_id' => 1])->get($list)
+            ->assertOk()->assertDontSee('>既読</span>', false)->assertSee('>未読</span>', false);
+        $this->withSession(['login_user_id' => 3])->get($list)
+            ->assertOk()->assertSee('>既読</span>', false);
+        $this->withSession(['login_user_id' => 2])->delete(route('board.destroy', ['thread' => $id]))
+            ->assertRedirect(route('board.index'));
+        $this->assertDatabaseCount('t_board_thread_reads', 0);
+    }
+
+    public function test_new_replies_and_delayed_photos_reopen_a_read_article_but_likes_do_not(): void
+    {
+        $this->freezeTime();
+        $id = $this->insertThread(2);
+        DB::table('t_board_threads')->where('id', $id)->update(['legacy_id' => '000000000000005']);
+        $url = route('board.show', ['thread' => $id]);
+        $unread = route('board.index', ['unread' => 1]);
+        $this->withSession(['login_user_id' => 3]);
+        $this->get($url)->assertOk();
+        $service = app(BoardService::class);
+        $service->toggleLike($id, 1);
+        $this->get($unread)->assertOk()->assertSee('未読 0件');
+
+        $reply = $service->createReply($id, 2, '投稿者', '同じ秒に返信');
+        $this->get($unread)->assertSee('未読 1件')->assertSee('テスト投稿');
+        $this->get($url)->assertSee('同じ秒に返信');
+        $this->get($unread)->assertSee('未読 0件');
+        $service->deleteReply($id, $reply);
+        $this->get($unread)->assertSee('未読 0件');
+
+        $photo = DB::table('t_board_attachments')->insertGetId([
+            'thread_id' => $id, 'legacy_id' => '000000000000005:001',
+            'path' => 'board/late.jpg', 'original_name' => 'late.jpg', 'mime_type' => 'image/jpeg',
+            'created_at' => now()->subDays(3),
+        ]);
+        $this->get($unread)->assertSee('未読 1件');
+        $this->get($url)->assertSee('late.jpg');
+        $this->assertDatabaseHas('t_board_thread_reads', ['thread_id' => $id, 'user_id' => 3, 'last_attachment_id' => $photo]);
+        $this->get($unread)->assertSee('未読 0件');
+    }
+
+    public function test_unread_filter_combines_with_ajax_search_and_pagination(): void
+    {
+        $read = $this->insertThread(2);
+        DB::table('t_board_threads')->where('id', $read)->update(['title' => '日報（確認済み）']);
+        $this->insertThread(3);
+        for ($n = 1; $n <= 51; $n++) {
+            $id = $this->insertThread(2);
+            DB::table('t_board_threads')->where('id', $id)->update(['title' => '日報 '.$n]);
+        }
+        $this->withSession(['login_user_id' => 3])->get(route('board.show', ['thread' => $read]))->assertOk();
+        $filters = ['unread' => 1, 'q' => '日報'];
+        $this->withHeader('X-Requested-With', 'XMLHttpRequest')
+            ->get(route('board.index', $filters))->assertOk()
+            ->assertSee('「日報」の検索結果：未読 51件')->assertSee('日報 51')
+            ->assertDontSee('確認済み')->assertDontSee('テスト投稿')
+            ->assertSee('unread=1')->assertSee('q='.rawurlencode('日報'));
+        $this->get(route('board.index', $filters + ['page' => 2]))->assertOk()
+            ->assertSee('日報 1')->assertDontSee('日報 51')->assertDontSee('確認済み');
     }
 
     public function test_user_can_create_search_and_view_a_thread_with_an_attachment(): void
@@ -314,7 +396,7 @@ class BoardTest extends TestCase
     public function test_board_uses_japan_time_for_imported_and_dx_posts_replies_and_gallery_dates(): void
     {
         config(['app.datetime_storage_timezone' => 'UTC', 'app.display_timezone' => 'Asia/Tokyo']);
-        $legacy = app(\App\Services\HiWareBoardImportService::class)->import([
+        $legacy = app(HiWareBoardImportService::class)->import([
             'legacy_id' => '202612171730001', 'title' => '工事日報：intra',
             'created_at' => '2026-12-17 17:30:00',
             'replies' => [[
@@ -330,7 +412,7 @@ class BoardTest extends TestCase
         $this->get(route('board.index'))->assertOk()
             ->assertSeeInOrder(['2026/12/17 21:00', '2026/12/17 18:10']);
         $this->travelTo(now()->setDate(2026, 12, 17)->setTime(15, 5));
-        $service = app(\App\Services\BoardService::class);
+        $service = app(BoardService::class);
         $dxReply = $service->createReply($legacy, 3, 'DX', '新返信');
         $this->travelBack();
         $this->get(route('board.index'))->assertOk()
@@ -490,7 +572,7 @@ class BoardTest extends TestCase
 
     public function test_article_navigation_matches_list_order_including_ties_and_endpoints(): void
     {
-        $service = app(\App\Services\BoardService::class);
+        $service = app(BoardService::class);
         foreach ([null, '2026-10-20 09:00:00', '2026-10-23 09:00:00', '2026-10-20 09:00:00', null] as $activity) {
             $id = $this->insertThread(2);
             DB::table('t_board_threads')->where('id', $id)->update(['last_activity_at' => $activity]);

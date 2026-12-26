@@ -18,10 +18,16 @@ class BoardController extends Controller
     public function index(Request $request)
     {
         $keyword = trim((string) $request->query('q', ''));
+        $unreadOnly = $request->boolean('unread');
 
         $viewData = [
             'keyword' => $keyword,
-            'threads' => $this->board->paginateThreads($keyword),
+            'unreadOnly' => $unreadOnly,
+            'threads' => $this->board->paginateThreads(
+                $keyword,
+                viewerUserId: (int) $request->session()->get('login_user_id'),
+                unreadOnly: $unreadOnly,
+            ),
         ];
 
         if ($request->ajax()) {
@@ -98,7 +104,8 @@ class BoardController extends Controller
     public function show(Request $request, int $thread)
     {
         $user = $this->currentUser($request);
-        $post = $this->board->findThread($thread, (int) $user->id, true);
+        $opened = $request->isMethod('GET') && ! $request->prefetch();
+        $post = $this->board->findThread($thread, (int) $user->id, $opened);
         abort_unless($post, 404);
 
         return view('board.show', [

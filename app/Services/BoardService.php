@@ -59,9 +59,30 @@ class BoardService
                               THEN stats.latest_reply_jst ELSE $activity END as activity_jst");
     }
 
-    public function paginateThreads(?string $keyword, int $perPage = 50): LengthAwarePaginator
-    {
+    public function paginateThreads(
+        ?string $keyword,
+        int $perPage = 50,
+        int $viewerUserId = 0,
+        bool $unreadOnly = false,
+    ): LengthAwarePaginator {
+        // intraの過去日時で後から届く返信・写真も検出するため、日時ではなくDXの登録IDで判定。
+        $read = DB::table('t_board_thread_reads as seen')
+            ->select('seen.thread_id')
+            ->where('seen.user_id', $viewerUserId)
+            ->whereNotExists(function (Builder $query): void {
+                $query->selectRaw('1')->from('t_board_replies as reply')
+                    ->whereColumn('reply.thread_id', 'seen.thread_id')
+                    ->whereColumn('reply.id', '>', 'seen.last_reply_id');
+            })
+            ->whereNotExists(function (Builder $query): void {
+                $query->selectRaw('1')->from('t_board_attachments as file')
+                    ->whereColumn('file.thread_id', 'seen.thread_id')
+                    ->whereColumn('file.id', '>', 'seen.last_attachment_id');
+            });
+
         $query = $this->threadsWithActivity()
+            ->leftJoinSub($read, 'viewed', 'viewed.thread_id', '=', 'threads.id')
+            ->selectRaw('viewed.thread_id IS NOT NULL as is_read')
             ->selectSub(
                 DB::table('t_board_likes')
                     ->selectRaw('COUNT(*)')
@@ -70,6 +91,10 @@ class BoardService
             )
             ->orderByDesc('activity_jst')
             ->orderByDesc('threads.id');
+
+        if ($unreadOnly) {
+            $query->whereNull('viewed.thread_id');
+        }
 
         $keyword = trim((string) $keyword);
         if ($keyword !== '') {
@@ -262,8 +287,20 @@ class BoardService
             ->get()
             ->groupBy('reply_id');
 
+        $lastAttachmentId = (int) $thread->attachments->max('id');
         foreach ($thread->replies as $reply) {
             $reply->attachments = $replyAttachments->get($reply->id, collect());
+            $lastAttachmentId = max($lastAttachmentId, (int) $reply->attachments->max('id'));
+        }
+
+        // 詳細画面に実際に載せた分までを記録。権限確認やいいね用の参照では既読にしない。
+        if ($incrementViews && $viewerUserId > 0) {
+            DB::table('t_board_thread_reads')->upsert([
+                'user_id' => $viewerUserId,
+                'thread_id' => $threadId,
+                'last_reply_id' => (int) $thread->replies->max('id'),
+                'last_attachment_id' => $lastAttachmentId,
+            ], ['user_id', 'thread_id'], ['last_reply_id', 'last_attachment_id']);
         }
 
         return $thread;
